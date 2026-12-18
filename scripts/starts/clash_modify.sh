@@ -5,6 +5,8 @@ prepare_clash_base_config() {
     ##########需要变更的配置###########
     [ "$ipv6_dns" != "OFF" ] && dns_v6='true' || dns_v6='false'
     external="external-controller: 0.0.0.0:$db_port"
+    dns_listen=":$dns_port"
+    [ "$redir_mod" = Ebpf ] && dns_listen="127.0.0.1:$dns_port"
     if [ "$redir_mod" = "Mix" -o "$redir_mod" = "Tun" ]; then
         [ "$crashcore" = 'meta' ] && tun_meta=', device: utun, auto-route: false, auto-detect-interface: false'
         tun="tun: {enable: true, stack: mips$tun_meta}"
@@ -26,12 +28,13 @@ prepare_clash_base_config() {
         }
     }
     #dns配置
-    [ -z "$(cat "$CRASHDIR"/yamls/user.yaml 2>/dev/null | grep '^dns:')" ] && {
+    if { [ "$redir_mod" = Ebpf ] && [ -z "$ebpf_custom_dns" ]; } ||
+        { [ "$redir_mod" != Ebpf ] && [ -z "$(cat "$CRASHDIR"/yamls/user.yaml 2>/dev/null | grep '^dns:')" ]; }; then
         [ "$crashcore" != meta ] && dns_resolver='223.5.5.5'
         cat >"$TMPDIR"/dns.yaml <<EOF
 dns:
   enable: true
-  listen: :$dns_port
+  listen: $dns_listen
   use-hosts: true
   ipv6: $dns_v6
   default-nameserver: [ $dns_resolver ]
@@ -85,7 +88,7 @@ EOF
   nameserver: [ $dns_nameserver ]
 EOF
         fi
-    }
+    fi
     #域名嗅探配置
     [ "$sniffer" = "ON" ] && [ "$crashcore" = "meta" ] && sniffer_set="sniffer: {enable: true, parse-pure-ip: true, skip-domain: ['+.push.apple.com', 'Mijia Cloud'], sniff: {http: {ports: [80, 8080-8880], override-destination: true}, tls: {ports: [443, 8443]}, quic: {ports: [443, 8443]}}}"
     [ "$crashcore" = "clashpre" ] && [ "$dns_mod" = "redir_host" -o "$sniffer" = "ON" ] && exper="experimental: {ignore-resolve-fail: true, interface-name: en0,sniff-tls-sni: true}"
@@ -93,16 +96,29 @@ EOF
 
 generate_set_and_hosts_yaml() {
     #生成set.yaml
+    set_redir_port=$redir_port
+    set_tproxy_port=$tproxy_port
+    set_lan=true
+    set_bind=
+    set_controller=":$db_port"
+    if [ "$redir_mod" = Ebpf ]; then
+        set_redir_port=0
+        set_tproxy_port=0
+        set_lan=false
+        set_bind='bind-address: 127.0.0.1'
+        set_controller="127.0.0.1:$db_port"
+    fi
     cat >"$TMPDIR"/set.yaml <<EOF
 mixed-port: $mix_port
-redir-port: $redir_port
-tproxy-port: $tproxy_port
+redir-port: $set_redir_port
+tproxy-port: $set_tproxy_port
 authentication: ["$authentication"]
-allow-lan: true
+allow-lan: $set_lan
+$set_bind
 mode: Rule
 log-level: info
 ipv6: true
-external-controller: :$db_port
+external-controller: $set_controller
 external-ui: ui
 external-ui-url: "$external_ui_url"
 secret: $secret
@@ -143,6 +159,7 @@ split_and_customize_yaml_parts() {
     #分割配置文件
     yaml_char='proxies proxy-groups proxy-providers rules rule-providers sub-rules listeners'
     for char in $yaml_char; do
+        [ "$redir_mod" = Ebpf ] && [ "$char" = listeners ] && continue
         sed -n "/^$char:/,/^[a-z]/ { /^[a-z]/d; p; }" $core_config >"$TMPDIR"/${char}.yaml
         #支持 Clash 常见的单行 flow-style 节点列表，例如 proxies: [{name: ..., type: ...}]
         if [ "$char" = proxies ] && [ ! -s "$TMPDIR"/proxies.yaml ]; then
@@ -258,8 +275,15 @@ merger_yaml() {
     #对齐rules中的空格
     sed -i 's/^ *-/ -/g' "$TMPDIR"/rules.yaml
     #合并文件
-    [ -s "$CRASHDIR"/yamls/user.yaml ] && {
-        yaml_user="$CRASHDIR"/yamls/user.yaml
+    yaml_user_path="$CRASHDIR/yamls/user.yaml"
+    yaml_others_path="$CRASHDIR/yamls/others.yaml"
+    if [ "$redir_mod" = Ebpf ]; then
+        yaml_user_path=$ebpf_yaml_user
+        yaml_others_path=$ebpf_yaml_others
+        yaml_user= yaml_others= yaml_dns= yaml_hosts=
+    fi
+    [ -s "$yaml_user_path" ] && {
+        yaml_user="$yaml_user_path"
         #set和user去重,且优先使用user.yaml
         cp -f "$TMPDIR"/set.yaml "$TMPDIR"/set_bak.yaml
         for char in mode allow-lan log-level tun experimental external-ui-url interface-name dns store-selected unified-delay; do
@@ -268,7 +292,7 @@ merger_yaml() {
     }
     [ -s "$TMPDIR"/dns.yaml ] && yaml_dns="$TMPDIR"/dns.yaml
     [ -s "$TMPDIR"/hosts.yaml ] && yaml_hosts="$TMPDIR"/hosts.yaml
-    [ -s "$CRASHDIR"/yamls/others.yaml ] && yaml_others="$CRASHDIR"/yamls/others.yaml
+    [ -s "$yaml_others_path" ] && yaml_others="$yaml_others_path"
     yaml_add=
     for char in $yaml_char; do #将额外配置文件合并
         [ -s "$TMPDIR"/${char}.yaml ] && {
@@ -282,6 +306,16 @@ merger_yaml() {
 }
 
 test_yaml() {
+    # eBPF 启动失败必须报错退出，不能回退到其他配置。
+    if [ "$redir_mod" = Ebpf ]; then
+        if ! ebpf_test_output=$("$TMPDIR"/CrashCore -t -d "$BINDIR" -f "$TMPDIR"/config.yaml 2>&1); then
+            logger "$ebpf_test_output" 31
+            logger "eBPF 配置文件校验失败，已停止启动！" 31
+            mv -f "$TMPDIR"/config.yaml "$TMPDIR"/error.yaml
+            return 1
+        fi
+        return 0
+    fi
     #测试自定义配置文件
     "$TMPDIR"/CrashCore -t -d "$BINDIR" -f "$TMPDIR"/config.yaml >/dev/null
     if [ "$?" != 0 ]; then
@@ -301,18 +335,31 @@ finalize_clash_yaml() {
     #建立软连接
     [ ""$TMPDIR"" = ""$BINDIR"" ] || ln -sf "$TMPDIR"/config.yaml "$BINDIR"/config.yaml 2>/dev/null || cp -f "$TMPDIR"/config.yaml "$BINDIR"/config.yaml
     #清理缓存
-    for char in $yaml_char set set_bak dns hosts geodata geodata_base; do
+    for char in $yaml_char set set_bak dns hosts geodata geodata_base ebpf_user ebpf_others; do
         rm -f "$TMPDIR"/${char}.yaml
     done
 }
 
 #修饰clash配置文件
 modify_yaml() {
+    if [ "$redir_mod" = Ebpf ]; then
+        . "$CRASHDIR"/libs/ebpf_config.sh || return 1
+        ebpf_validate_config || return 1
+        ebpf_prepare_yaml || return 1
+        # A failed earlier attempt must not leak generated DNS into a custom one.
+        rm -f "$TMPDIR"/dns.yaml "$TMPDIR"/hosts.yaml
+    fi
     prepare_clash_base_config
     generate_set_and_hosts_yaml
     split_and_customize_yaml_parts
     add_custom_inbounds_and_rules
-    merger_yaml
-    test_yaml
+    if [ "$redir_mod" = Ebpf ]; then
+        ebpf_write_listener || return 1
+        merger_yaml || return 1
+        test_yaml || return 1
+    else
+        merger_yaml
+        test_yaml
+    fi
     finalize_clash_yaml
 }

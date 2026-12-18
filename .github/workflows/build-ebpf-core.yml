@@ -1,0 +1,114 @@
+name: Build eBPF core
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the pinned eBPF core release (dev only)
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  MIHOMO_REVISION: 03739401357a872eb4712c9a0131547a56016115
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: ${{ matrix.arch }}
+      GOAMD64: v1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: HUMANTIEN/mihomo
+          ref: ${{ env.MIHOMO_REVISION }}
+          path: mihomo
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-download-base-url: https://github.com/MetaCubeX/go/releases/download/build
+          go-version: '1.26'
+          cache-dependency-path: mihomo/go.sum
+      - name: Build static Mihomo with eBPF
+        working-directory: mihomo
+        run: |
+          mkdir -p ../dist
+          go build -tags with_gvisor,with_ebpf -trimpath \
+            -ldflags "-s -w -X github.com/metacubex/mihomo/constant.Version=HUMANTIEN-Alpha-${MIHOMO_REVISION:0:12}" \
+            -o ../dist/CrashCore.ebpf .
+      - name: Verify version and embedded build tags
+        run: |
+          . scripts/libs/ebpf_core.sh
+          version=$(dist/CrashCore.ebpf -v)
+          printf '%s\n' "$version"
+          [[ "$version" == "Mihomo Meta HUMANTIEN-Alpha-${MIHOMO_REVISION:0:12} linux $GOARCH with "* ]]
+          GOTOOLCHAIN=local go version -m dist/CrashCore.ebpf | ebpf_core_has_tag build
+          # Verify the router-side fallback on hosts where Go is not installed.
+          go() { return 127; }
+          ebpf_core_supported "$PWD/dist/CrashCore.ebpf"
+          cd dist
+          sha256sum CrashCore.ebpf > CrashCore.ebpf.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ShellCrash-ebpf-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.publish_release }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-ebpf-core
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: ShellCrash-ebpf-linux-*
+          path: artifacts
+      - name: Prepare compressed release assets and checksums
+        run: |
+          for arch in amd64 arm64; do
+            artifact="artifacts/ShellCrash-ebpf-linux-$arch"
+            asset="CrashCore.ebpf-linux-$arch.gz"
+            (cd "$artifact" && sha256sum -c CrashCore.ebpf.sha256)
+            gzip -n -c "$artifact/CrashCore.ebpf" > "$asset"
+            sha256sum "$asset" > "$asset.sha256"
+          done
+      - name: Publish new pinned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ebpf-core-${MIHOMO_REVISION:0:12}"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "Refusing to publish: tag $tag already exists." >&2
+            exit 1
+          fi
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$tag" <<< "$releases"; then
+            echo "Refusing to publish: release $tag already exists." >&2
+            exit 1
+          fi
+          gh release create "$tag" CrashCore.ebpf-linux-*.gz CrashCore.ebpf-linux-*.gz.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "$tag" --notes "Linux amd64 and arm64 eBPF cores built from HUMANTIEN/mihomo@$MIHOMO_REVISION."

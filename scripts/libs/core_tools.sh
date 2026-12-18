@@ -39,9 +39,12 @@ core_unzip() { #$1:需要解压的文件 $2:目标文件名
 }
 core_find(){
     if [ ! -f "$TMPDIR"/CrashCore ];then
-        [ -n "$(find "$CRASHDIR"/CrashCore.* $find_para 2>/dev/null)" ] && [ "$CRASHDIR" != "$BINDIR" ] &&
-            mv -f "$CRASHDIR"/CrashCore.* "$BINDIR"/
-        core_dir=$(find "$BINDIR"/CrashCore.* $find_para 2>/dev/null | head -n 1)
+        if [ "$CRASHDIR" != "$BINDIR" ] && [ -n "$(find "$CRASHDIR"/CrashCore.* $find_para ! -name CrashCore.ebpf 2>/dev/null)" ]; then
+            for core_file in "$CRASHDIR"/CrashCore.*; do
+                [ "${core_file##*/}" != CrashCore.ebpf ] && mv -f "$core_file" "$BINDIR"/
+            done
+        fi
+        core_dir=$(find "$BINDIR"/CrashCore.* $find_para ! -name CrashCore.ebpf 2>/dev/null | head -n 1)
         [ -n "$core_dir" ] && core_unzip "$core_dir" CrashCore
     fi
 }
@@ -55,7 +58,7 @@ core_check(){
         COMMAND='"$TMPDIR/CrashCore run -D $BINDIR -C $TMPDIR/jsons"'
     elif [ -z "$sbcheck" ] && "$TMPDIR"/core_new -h 2>&1 | grep -q '\-t';then
         v=$("$TMPDIR"/core_new -v 2>/dev/null | head -n 1 | sed 's/ linux.*//;s/.* //')
-        COMMAND='"$TMPDIR/CrashCore -d $BINDIR -f $TMPDIR/config.yaml"'
+        COMMAND='"/bin/sh $CRASHDIR/starts/core_launch.sh $TMPDIR/CrashCore -d $BINDIR -f $TMPDIR/config.yaml"'
     fi
     if [ -z "$v" ]; then
         rm -rf "$1" "$TMPDIR"/core_new

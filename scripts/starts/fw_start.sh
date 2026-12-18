@@ -3,6 +3,12 @@
 
 #停止旧的IPv6前缀监听，避免防火墙重建期间并发更新
 [ -f "$CRASHDIR"/starts/fw_ipv6_watch.sh ] && /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh stop
+# eBPF 的透明代理与路由由 mihomo 管理，禁止叠加旧防火墙劫持。
+if [ "$redir_mod" = Ebpf ]; then
+    touch "$TMPDIR"/ebpf-started
+    return 0 2>/dev/null || exit 0
+fi
+rm -f "$TMPDIR"/ebpf-started
 #获取局域网host地址
 . "$CRASHDIR"/starts/fw_getlanip.sh && getlanip
 #缺省值

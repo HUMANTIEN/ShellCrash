@@ -28,6 +28,25 @@
 - **Multiple Operation Modes**: Supports switching between various traffic forwarding modes, including Router mode and Local mode.
 - **One-Click Maintenance**: Built-in online update functionality to keep the script and features up to date.
 
+### Optional eBPF transparent proxy
+
+The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and bypass modes are unchanged.
+
+1. Select Meta in core management, then **Settings → Routing mode → eBPF**. Choose shared LAN/container traffic, local traffic, or both.
+2. Shared/hybrid requires actual downstream interfaces and source CIDRs, separated by spaces. Example: interfaces `br-lan docker0`, sources `192.168.1.0/24 172.17.0.0/16`. Only forwarded TCP/UDP matching a selected interface and source network is intercepted. Interfaces must exist at startup, and clients must actually route through the device; bridged containers must use the selected interfaces. Replace the examples with the real network topology.
+3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
+4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
+
+**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a) at startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the SHA-256 of the compressed download before unpacking. An existing manually supplied core takes precedence and is not overwritten; the regular core stays separate. For other systems or architectures, or for offline installation, place a compatible `CrashCore.ebpf` in that directory yourself. Linux amd64/arm64 builds are also available as artifacts from **Build eBPF core** in Actions (verify `CrashCore.ebpf.sha256`), or build [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) with `with_gvisor,with_ebpf` and retain Go build metadata. If `-v` omits the eBPF tag, the device needs `strings` or Go to check it.
+
+**OpenWrt dependencies:** On OpenWrt and its derivatives, startup detects `apk` or `opkg` and installs missing eBPF dependencies from the configured feeds. An existing usable `ip` is reused. This does not upgrade firmware or replace the running kernel; the feeds must provide packages compatible with that kernel. IPv4 hybrid mode was tested on ImmortalWrt. Other platforms do not use the OpenWrt package installer.
+
+Requires Linux/Android root, kernel BPF support, network capabilities and sufficient memlock. TC needs a BPF classifier (`CONFIG_NET_CLS_BPF`); the cgroup data plane needs cgroup v2 and cgroup BPF. Host routing, forwarding, NAT and security policy remain the system's responsibility. IPv6 follows the existing IPv6 proxy switch. DNS respects source selection and can be disabled with the existing DNS hijack switch.
+
+No legacy transparent iptables/nftables, MAC/port filters, CN IP kernel bypass or VM interception rules are installed in this mode. Mihomo still evaluates routing rules, with private destinations bypassed by default. The built-in mixed, DNS and controller services bind to loopback for safety without the legacy firewall. Access the dashboard through an SSH tunnel, e.g. `ssh -L 9999:127.0.0.1:9999 root@<device>` (adjust the port). Explicit ordinary custom listeners remain user-managed; additional transparent listeners are rejected.
+
+Stop the service or select another routing mode and restart to return to the ordinary core and firewall path. Mihomo owns and cleans up its eBPF attachments and routes.
+
 ## :computer: Device Support
 
 ShellCrash is designed to be compatible with the vast majority of network devices based on the Linux kernel:

@@ -28,10 +28,16 @@ stop_firewall(){
 }
 #保守模式启动
 start_l(){
-    bfstart && {
+    if [ "$redir_mod" = Ebpf ]; then
+        bfstart || return 1
         . "$CRASHDIR"/starts/start_legacy.sh
-        start_legacy "$COMMAND" 'shellcrash'
-    } && afstart &
+        start_legacy "$COMMAND" 'shellcrash' && afstart
+    else
+        bfstart && {
+            . "$CRASHDIR"/starts/start_legacy.sh
+            start_legacy "$COMMAND" 'shellcrash'
+        } && afstart &
+    fi
 }
 
 case "$1" in
@@ -43,23 +49,26 @@ start)
     stop_firewall                          #清理路由策略
     rm -f "$CRASHDIR"/\.start_error #移除自启失败标记
     #使用不同方式启动服务
-    if [ "$firewall_area" = "5" ]; then #主旁转发
+    if [ "$firewall_area" = "5" ] && [ "$redir_mod" != Ebpf ]; then #主旁转发
         . "$CRASHDIR"/starts/fw_start.sh
     elif [ "$start_old" = "ON" ]; then
         start_l
     elif [ -f /etc/rc.common ] && grep -q 'procd' /proc/1/comm; then
         /etc/init.d/shellcrash start
     elif [ "$USER" = "root" ] && grep -q 'systemd' /proc/1/comm; then
-        FragmentPath=$(systemctl show -p FragmentPath shellcrash | sed 's/FragmentPath=//')
-        [ -f "$FragmentPath" ] && {
-            sed -i "s#^ExecStart=.*#ExecStart=$COMMAND >/dev/null#" "$FragmentPath"
+        FragmentPath=$(systemctl show -p FragmentPath shellcrash.service | sed 's/FragmentPath=//')
+        [ -f "$FragmentPath" ] && ! grep -Fqx "ExecStart=/bin/sh $CRASHDIR/starts/core_launch.sh" "$FragmentPath" && {
+            sed -i "s#^ExecStart=.*#ExecStart=/bin/sh $CRASHDIR/starts/core_launch.sh#" "$FragmentPath"
             systemctl daemon-reload
         }
-        systemctl start shellcrash.service || . "$CRASHDIR"/starts/start_error.sh
+        systemctl start shellcrash.service || {
+            [ "$redir_mod" = Ebpf ] && exit 1
+            . "$CRASHDIR"/starts/start_error.sh
+        }
     elif grep -q 's6' /proc/1/comm; then
         bfstart && /command/s6-svc -u /run/service/shellcrash && {
             [ ! -f "$CRASHDIR"/.dis_startup ] && enable_s6_autostart_marks
-            afstart &
+            if [ "$redir_mod" = Ebpf ]; then afstart; else afstart & fi
         }
     elif rc-status -r >/dev/null 2>&1; then
         rc-service shellcrash stop >/dev/null 2>&1
@@ -114,12 +123,15 @@ debug)
         "$0" stop >/dev/null || exit 1
     fi
     stop_firewall >/dev/null                          #清理路由策略
-    bfstart
+    bfstart || exit 1
     if [ -n "$2" ]; then
         if echo "$crashcore" | grep -q 'singbox'; then
             sed -i "s/\"level\": \"info\"/\"level\": \"$2\"/" "$TMPDIR"/jsons/log.json 2>/dev/null
         else
-            sed -i "s/log-level: info/log-level: $2/" "$TMPDIR"/config.yaml
+            # eBPF 就绪判定依赖核心的 info 启动日志。
+            if [ "$redir_mod" != Ebpf ] || [ "$2" = debug ] || [ "$2" = info ]; then
+                sed -i "s/log-level: info/log-level: $2/" "$TMPDIR"/config.yaml
+            fi
         fi
         [ "$3" = flash ] && dir="$CRASHDIR" || dir="$TMPDIR"
         $COMMAND >"$dir"/debug.log 2>&1 &

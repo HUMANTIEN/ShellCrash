@@ -21,7 +21,22 @@ croncheck || exit 1
 	sleep "$start_delay"
 }
 #设置循环检测面板端口以判定服务启动是否成功
-. "$CRASHDIR"/libs/start_wait.sh
+if [ "$redir_mod" = Ebpf ]; then
+    . "$CRASHDIR"/libs/ebpf_runtime.sh
+    if ! ebpf_wait_ready; then
+        touch "$CRASHDIR"/.start_error
+        logger "eBPF 入站启动失败，请检查 $TMPDIR/ebpf-start.log" 31
+        # 不重试启动或切换到其他透明代理模式；让核心正常清理 BPF 和路由。
+        if [ "$(cat /proc/1/comm)" != systemd ] || [ "$start_old" = ON ]; then
+            "$CRASHDIR"/start.sh stop >/dev/null 2>&1
+        fi
+        killall -TERM CrashCore 2>/dev/null
+        exit 1
+    fi
+    test=ebpf_ready
+else
+    . "$CRASHDIR"/libs/start_wait.sh
+fi
 if [ -n "$test" -o -n "$(pidof CrashCore)" ]; then
 	[ "$start_old" = "ON" ] && [ ! -L "$TMPDIR"/CrashCore ] && rm -f "$TMPDIR"/CrashCore #删除缓存目录内核文件
 	. "$CRASHDIR"/starts/fw_start.sh                                                     #配置防火墙流量劫持
@@ -58,7 +73,7 @@ if [ -n "$test" -o -n "$(pidof CrashCore)" ]; then
 	' "$@" || exit 1
 	#加载条件任务
 	[ -s "$TASKCFGDIR"/afstart ] && { . "$TASKCFGDIR"/afstart; } &
-	[ -s "$TASKCFGDIR"/affirewall -a -s /etc/init.d/firewall -a ! -f /etc/init.d/firewall.bak ] && {
+	[ "$redir_mod" != Ebpf ] && [ -s "$TASKCFGDIR"/affirewall -a -s /etc/init.d/firewall -a ! -f /etc/init.d/firewall.bak ] && {
 		#注入防火墙
 		line=$(grep -En "fw.* restart" /etc/init.d/firewall | cut -d ":" -f 1)
 		sed -i.bak "${line}a\\. $TASKCFGDIR/affirewall" /etc/init.d/firewall

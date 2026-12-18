@@ -21,7 +21,11 @@ settings() {
         comp_box "\033[30;47m$SET_MENU_TITLE\033[0m"
         content_line "1) $SET_MENU_REDIR\t\033[36m$redir_mod$MENU_MOD\033[0m"
         content_line "2) $SET_MENU_DNS\t\033[36m$dns_mod\033[0m"
-        content_line "3) $SET_MENU_FW_FILTER\t$SET_MENU_FW_FILTER_DESC"
+        if [ "$redir_mod" = Ebpf ]; then
+            content_line "3) $SET_MENU_FW_FILTER\t$SET_EBPF_LEGACY_FILTER"
+        else
+            content_line "3) $SET_MENU_FW_FILTER\t$SET_MENU_FW_FILTER_DESC"
+        fi
         [ "$disoverride" != "1" ] && {
             content_line "4) $SET_MENU_SKIP_CERT\t\033[36m$skip_cert\033[0m"
             content_line "5) $SET_MENU_SNIFFER\t\033[36m$sniffer\033[0m"
@@ -56,10 +60,15 @@ settings() {
             fi
             ;;
         2)
+            [ "$redir_mod" = Ebpf ] && msg_alert -t 3 "$SET_EBPF_DNS_NOTE" "$SET_EBPF_DNS_LEGACY"
             . "$CRASHDIR"/menus/dns.sh && set_dns_mod
             ;;
         3)
-            . "$CRASHDIR"/menus/fw_filter.sh && set_fw_filter
+            if [ "$redir_mod" = Ebpf ]; then
+                msg_alert "$SET_EBPF_LEGACY_FILTER"
+            else
+                . "$CRASHDIR"/menus/fw_filter.sh && set_fw_filter
+            fi
             ;;
         4)
             line_break
@@ -295,11 +304,15 @@ set_redir_mod() {
             content_line "6) \033[36m$SET_BYPASS_TU\033[0m：    $SET_BYPASS_TU_DESC"
             content_line ""
         }
-        btm_box "7) $SET_FW_AREA：\t\033[47;30m$firewall_area_dsc\033[0m" \
-            "8) $SET_VM_REDIR：\t\033[47;30m$vm_redir\033[0m" \
-            "9) $SET_FW_SWITCH：\t\033[47;30m$firewall_mod\033[0m" \
-            "" \
-            "0) $COMMON_BACK"
+        content_line "a) \033[36m$SET_REDIR_EBPF\033[0m：$SET_REDIR_EBPF_DESC"
+        content_line "7) $SET_FW_AREA：\t\033[47;30m$firewall_area_dsc\033[0m"
+        if [ "$redir_mod" = Ebpf ]; then
+            content_line "$SET_EBPF_LEGACY_FILTER"
+        else
+            content_line "8) $SET_VM_REDIR：\t\033[47;30m$vm_redir\033[0m"
+            content_line "9) $SET_FW_SWITCH：\t\033[47;30m$firewall_mod\033[0m"
+        fi
+        btm_box "" "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT> " num
         case "$num" in
         "" | 0)
@@ -353,20 +366,33 @@ set_redir_mod() {
             fi
             ;;
         5)
+            [ "$redir_mod" = Ebpf ] && { errornum; continue; }
             redir_mod='$SET_BYPASS_TCP'
             set_redir_config
             ;;
         6)
+            [ "$redir_mod" = Ebpf ] && { errornum; continue; }
             redir_mod='$SET_BYPASS_TU'
             set_redir_config
+            ;;
+        a)
+            . "$CRASHDIR"/menus/ebpf.sh && set_ebpf
             ;;
         7)
             set_firewall_area
             ;;
         8)
-            set_firewall_vm
+            if [ "$redir_mod" = Ebpf ]; then
+                msg_alert "$SET_EBPF_LEGACY_FILTER"
+            else
+                set_firewall_vm
+            fi
             ;;
         9)
+            if [ "$redir_mod" = Ebpf ]; then
+                msg_alert "$SET_EBPF_LEGACY_FILTER"
+                continue
+            fi
             if [ "$firewall_mod" = 'iptables' ]; then
                 if nft add table inet shellcrash 2>/dev/null; then
                     firewall_mod=nftables
@@ -581,12 +607,17 @@ set_firewall_area() {
             break
             ;;
         [1-4])
-            if [ "$firewall_area" -ge 4 ]; then
+            if [ "$redir_mod" = Ebpf ] && [ "$num" != 4 ]; then
+                . "$CRASHDIR"/menus/ebpf.sh && set_ebpf "$num"
+                firewall_area_dsc=$(echo "$SET_FW_AREA_DESC" | cut -d'|' -f"$firewall_area")
+                continue
+            fi
+            if [ "$firewall_area" -ge 4 ] || [ "$redir_mod" = Ebpf ]; then
                 redir_mod=''
             fi
             firewall_area="$num"
-            setconfig firewall_area "$firewall_area"
             setconfig redir_mod "$redir_mod"
+            setconfig firewall_area "$firewall_area"
 
             case "$firewall_area" in
             1) firewall_area_dsc="$FW_AREA_LAN" ;;
@@ -608,10 +639,11 @@ set_firewall_area() {
             read -r -p "$SET_INPUT_BYPASS_IPV4> " bypass_host
             [ -n "$bypass_host" ] && {
                 firewall_area=$num
+                # The legacy firewall uses this internal mode name in all languages.
+                redir_mod='TCP旁路转发'
+                setconfig redir_mod "$redir_mod"
                 setconfig firewall_area "$firewall_area"
                 setconfig bypass_host "$bypass_host"
-                redir_mod=$SET_BYPASS_TCP
-                setconfig redir_mod $redir_mod
             }
             ;;
         *)

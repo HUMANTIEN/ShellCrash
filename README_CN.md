@@ -28,6 +28,25 @@
 - **多模式运行**：支持路由模式、本机模式等多种流量转发模式切换。
 - **一键维护**：内置脚本在线更新功能，保持版本与功能的及时更迭。
 
+### eBPF 透明代理（可选）
+
+新增 `Ebpf` 路由模式，原有 Redir、Mix、TProxy、Tun、纯代理及主旁路模式保持不变。
+
+1. 在核心管理中选择 Meta，然后进入 **功能设置 → 路由模式 → eBPF**，选择仅 LAN/容器、仅本机或混合模式。
+2. LAN/容器或混合模式需要填写实际下游接口及允许代理的源 CIDR，使用空格分隔。例如接口 `br-lan docker0`，网段 `192.168.1.0/24 172.17.0.0/16`。仅匹配接口且源地址属于指定网段的转发 TCP/UDP 被接管。把示例值替换为设备的实际网络，接口须在启动前存在，客户端须将流量实际经由该设备转发；容器应使用经过指定桥接接口的网络，非 host 网络模式。
+3. 本机默认使用 TC（仅默认出口的本机流量，不接管转发包）；可改用 cgroup v2。混合模式选择 cgroup 时必须指定不包含桥接容器的非根 cgroup 路径，避免容器 socket 在到达桥接接口前被重定向。
+4. 保存并重启 ShellCrash。启动状态会检查实际 eBPF 入站就绪日志，失败不会回退到另一种透明代理。诊断文件为运行目录下的 `ebpf-start.log`；配置检测失败可查看 `error.yaml`。
+
+**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a)下载对应架构的专用核心，并在解压前校验压缩包的 SHA-256。手动放置的专用核心优先使用，不会被覆盖；普通核心不受影响。其他系统或架构以及离线安装需手动将兼容的 `CrashCore.ebpf` 放入安装目录。也可从 Actions 的 **Build eBPF core** 下载 Linux amd64/arm64 构建产物（校验 `CrashCore.ebpf.sha256`），或从 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 自行编译 `with_gvisor,with_ebpf` 版本并保留 Go 构建信息。如果 `-v` 未显示 eBPF 标签，设备需要 `strings` 或 Go 来检查该标签。
+
+**OpenWrt 依赖：** 在 OpenWrt 及其衍生系统上，启动时会检测 `apk` 或 `opkg`，从已配置的软件源安装缺失的 eBPF 依赖。已有可用的 `ip` 会直接复用。此过程不会升级固件或更换正在运行的系统内核，软件源必须提供与当前内核兼容的包。IPv4 混合模式已在 ImmortalWrt 上实测；其他平台不走 OpenWrt 的软件包安装流程。
+
+需要 Linux/Android root、系统内核的 BPF 支持、相应网络权限及 memlock。TC 需要 BPF 分类器（`CONFIG_NET_CLS_BPF`），cgroup 数据路径需要 cgroup v2 与 cgroup BPF。实际支持情况取决于设备内核及 SELinux/容器权限。LAN/容器的原有路由、转发、NAT 及安全策略仍由系统管理。IPv6 使用现有 IPv6 代理开关；DNS 使用核心 DNS 流程并遵守源网段策略，关闭 DNS 劫持时不接管 53 端口。
+
+此模式不添加 ShellCrash 的 iptables/nftables 透明代理规则、传统 MAC/端口过滤、CN IP 内核绕过或虚拟机劫持规则；域名/规则分流仍由 mihomo 执行。默认绕过私有目标地址。为避免没有旧防火墙保护时公开管理端口，内置混合端口、DNS 及控制器仅监听本机。可使用 SSH 端口转发访问面板，例如 `ssh -L 9999:127.0.0.1:9999 root@<设备地址>`（按实际面板端口调整）。自定义普通入站的监听地址和防火墙由用户管理；禁止同时配置其他透明代理入站。
+
+停止服务或切换回原有路由模式后重启，mihomo 负责解除其 eBPF 挂载及路由，原有内核和转发方式恢复使用。
+
 ## :computer: 设备支持
 
 ShellCrash 旨在兼容绝大多数基于 Linux 内核的网络设备：

@@ -103,6 +103,14 @@ EOF
 set_udp_buffer_limit
 #执行条件任务
 [ -s "$TASKCFGDIR"/bfstart ] && . "$TASKCFGDIR"/bfstart
+if [ "$redir_mod" = Ebpf ]; then
+    . "$CRASHDIR"/libs/ebpf_config.sh
+    . "$CRASHDIR"/libs/ebpf_core.sh
+    . "$CRASHDIR"/libs/ebpf_openwrt.sh
+    . "$CRASHDIR"/libs/ebpf_runtime.sh
+    ebpf_validate_config && ebpf_openwrt_prepare && ebpf_preflight || exit 1
+    rm -f "$TMPDIR"/ebpf.status "$TMPDIR"/ebpf-start.log
+fi
 #检查内核配置文件
 if [ ! -f "$core_config" ]; then
     if [ -n "$Url" -o -n "$Https" ]; then
@@ -133,15 +141,15 @@ if echo "$crashcore" | grep -q 'singbox'; then
         ln -sf "$core_config" "$TMPDIR"/jsons/config.json
     fi
 else
-    . "$CRASHDIR"/starts/clash_check.sh && clash_check
+    . "$CRASHDIR"/starts/clash_check.sh && clash_check || exit 1
     if [ "$disoverride" != "1" ]; then
-        . "$CRASHDIR"/starts/clash_modify.sh && modify_yaml
+        . "$CRASHDIR"/starts/clash_modify.sh && modify_yaml || exit 1
     else
         ln -sf "$core_config" "$TMPDIR"/config.yaml
     fi
 fi
 #检查下载cnip绕过相关文件
-[ "$cn_ip_route" = "ON" ] && [ "$dns_mod" != "fake-ip" ] && {
+[ "$redir_mod" != Ebpf ] && [ "$cn_ip_route" = "ON" ] && [ "$dns_mod" != "fake-ip" ] && {
     [ "$firewall_mod" = nftables ] || ckcmd ipset && {
         . "$CRASHDIR"/starts/check_cnip.sh
         ck_cn_ipv4
