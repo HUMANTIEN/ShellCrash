@@ -44,15 +44,35 @@ parse_singbox_dns() { #dns转换工具
 }
 
 extract_base_jsons() { #提取配置文件以获得outbounds.json,providers.json及route.json
-    "$TMPDIR"/CrashCore format -c $core_config >"$TMPDIR"/format.json
+    "$TMPDIR"/CrashCore format -c "$core_config" >"$TMPDIR"/format.json || return 1
     echo '{' >"$TMPDIR"/jsons/outbounds.json
     echo '{' >"$TMPDIR"/jsons/route.json
-    cat "$TMPDIR"/format.json | sed -n '/"outbounds":/,/^  "[a-z]/p' | sed '$d' >>"$TMPDIR"/jsons/outbounds.json
+    cat "$TMPDIR"/format.json | sed -n '/^  "outbounds":/,/^\(  "\|}\)/p' | sed '$d' >>"$TMPDIR"/jsons/outbounds.json
     [ "$crashcore" = "singboxr" ] && {
         echo '{' >"$TMPDIR"/jsons/providers.json
-        cat "$TMPDIR"/format.json | sed -n '/^  "providers":/,/^  "[a-z]/p' | sed '$d' >>"$TMPDIR"/jsons/providers.json
+        cat "$TMPDIR"/format.json | sed -n '/^  "providers":/,/^\(  "\|}\)/p' | sed '$d' >>"$TMPDIR"/jsons/providers.json
     }
-    cat "$TMPDIR"/format.json | sed -n '/"route":/,/^\(  "[a-z]\|}\)/p' | sed '$d' >>"$TMPDIR"/jsons/route.json
+    cat "$TMPDIR"/format.json | sed -n '/^  "route":/,/^\(  "\|}\)/p' | sed '$d' >>"$TMPDIR"/jsons/route.json
+    if [ "$dns_mod" = custom ]; then
+        # format emits one top-level key per line. Preserve full DNS and its TLS/HTTP dependencies.
+        for dns_key in dns certificate http_clients; do
+            awk -v key="$dns_key" '
+                /^  "/ { emit=($0 ~ ("^  \042" key "\042:")) }
+                /^}/ { emit=0 }
+                emit { print }
+            ' "$TMPDIR/format.json" >"$TMPDIR/$dns_key.json"
+            if [ -s "$TMPDIR/$dns_key.json" ]; then
+                { echo '{'; sed '$s/,$//' "$TMPDIR/$dns_key.json"; echo '}'; } >"$TMPDIR/jsons/$dns_key.json"
+            fi
+        done
+        # Preserve experimental DNS cache persistence, not subscription API bindings.
+        awk '
+            /^  "/ { experimental=($0 ~ /^  "experimental":/); emit=0 }
+            /^  }/ { emit=0 }
+            /^    "/ { emit=(experimental && $0 ~ /^    "cache_file":/) }
+            emit { print }
+        ' "$TMPDIR/format.json" | sed '$s/,$//' >"$TMPDIR/cache_file.json"
+    fi
 	#清理PASS规则
     sed -i 's/"PASS"/"DIRECT"/g' "$TMPDIR"/jsons/outbounds.json
 }
@@ -66,7 +86,7 @@ generate_basic_jsons() {
 		preferred='"preferred_by": [ "hosts" ],'
 		detour_direct='"http_client": "detour_direct"'
 		#生成http_clients.json
-		cat >"$TMPDIR"/jsons/http_clients.json <<EOF
+		[ "$dns_mod" = custom ] || cat >"$TMPDIR"/jsons/http_clients.json <<EOF
 	{
 	  "http_clients": [
 		{
@@ -91,7 +111,7 @@ EOF
 { "log": { "level": "info", "timestamp": true } }
 EOF
     #生成add_hosts.json
-    if [ "$hosts_opt" != "OFF" ]; then #本机hosts
+    if [ "$dns_mod" != custom ] && [ "$hosts_opt" != "OFF" ]; then #本机hosts
         [ -s /data/etc/custom_hosts ] && custom_hosts='"/data/etc/custom_hosts",'
         #NTP劫持
         cat >"$TMPDIR"/jsons/add_hosts.json <<EOF
@@ -130,6 +150,7 @@ EOF
 
 gen_dns() {
     #生成dns.json
+    [ "$dns_mod" = custom ] && return 0
     [ "$ipv6_dns" != "OFF" ] && strategy='prefer_ipv4' || strategy='ipv4_only'
     #获取detour出口
     auto_detour=$(grep -E '"type": "urltest"' -A 1 "$TMPDIR"/jsons/outbounds.json | grep '自动' | head -n 1 | sed 's/^[[:space:]]*"tag": //;s/,$//')
@@ -268,10 +289,12 @@ gen_outbounds() {
     grep -q 'telegramip' "$TMPDIR"/jsons/route.json && telegramip_set=' "rule_set": [ "telegramip" ],'
     [ "$sniffer" != OFF ] && sniffer_set='{ "domain_suffix": [ "push.apple.com" ],'"$telegramip_set"' "domain": [ "Mijia Cloud" ], "invert": true, "action": "sniff", "timeout": "500ms" },'
     [ "$ts_service" = ON ] && tailscale_set='{ "inbound": [ "ts-ep" ], "port": 53, "action": "hijack-dns" },'
+    default_resolver='"default_domain_resolver": "dns_resolver",'
+    [ "$dns_mod" = custom ] && default_resolver=
     cat >"$TMPDIR"/jsons/add_route.json <<EOF
 {
   "route": {
-    "default_domain_resolver": "dns_resolver",
+    $default_resolver
     "default_mark": $routing_mark,
     "rules": [
       $tailscale_set
@@ -286,6 +309,7 @@ EOF
 }
 
 gen_certificate() { #生成certificate.json
+    [ "$dns_mod" = custom ] && return 0
     cat >"$TMPDIR"/jsons/certificate.json <<EOF
 {
   "certificate": {
@@ -382,9 +406,14 @@ EOF
 
 gen_experimental() { #生成experimental.json
     [ "$crashcore" = "singboxr" ] && urltest_unified_delay=',"urltest_unified_delay": true'
+    cache_file=
+    if [ "$dns_mod" = custom ] && [ -s "$TMPDIR/cache_file.json" ]; then
+        cache_file="$(cat "$TMPDIR/cache_file.json"),"
+    fi
     cat >"$TMPDIR"/jsons/experimental.json <<EOF
 {
   "experimental": {
+    $cache_file
     "clash_api": {
       "external_controller": "0.0.0.0:$db_port",
       "external_ui": "ui",
@@ -423,10 +452,12 @@ generate_custom_rules_json() { #生成自定义规则文件
 }
 
 normalize_and_finalize_jsons() { #修饰文件
-    #清理route.json中的process_name规则以及"auto_detect_interface"
-    sed -i '/"process_name": \[/,/],$/d' "$TMPDIR"/jsons/route.json
-    sed -i '/"process_name": "[^"]*",/d' "$TMPDIR"/jsons/route.json
-	sed -i 's/"auto_detect_interface": true/"auto_detect_interface": false/g' "$TMPDIR"/jsons/route.json
+    #自定义 DNS 模式保留订阅 route 配置（包括 resolve 规则及其匹配条件）
+    if [ "$dns_mod" != custom ]; then
+        sed -i '/"process_name": \[/,/],$/d' "$TMPDIR"/jsons/route.json
+        sed -i '/"process_name": "[^"]*",/d' "$TMPDIR"/jsons/route.json
+        sed -i 's/"auto_detect_interface": true/"auto_detect_interface": false/g' "$TMPDIR"/jsons/route.json
+    fi
     #跳过本地tls证书验证
     if [ "$skip_cert" != "OFF" ]; then
         sed -i 's/"insecure": false/"insecure": true/' "$TMPDIR"/jsons/outbounds.json "$TMPDIR"/jsons/providers.json 2>/dev/null
@@ -436,7 +467,7 @@ normalize_and_finalize_jsons() { #修饰文件
     #判断可用并修饰outbounds&providers&route.json结尾
     for file in outbounds providers route; do
         if [ -n "$(grep ${file} "$TMPDIR"/jsons/${file}.json 2>/dev/null)" ]; then
-            sed -i 's/^  },$/  }/; s/^  ],$/  ]/' "$TMPDIR"/jsons/${file}.json
+            sed -i '$s/,$//' "$TMPDIR"/jsons/${file}.json
             echo '}' >>"$TMPDIR"/jsons/${file}.json
         else
             rm -rf "$TMPDIR"/jsons/${file}.json
@@ -451,7 +482,7 @@ link_custom_jsons() { #合并文件
     for char in log dns ntp certificate http_clients experimental; do
         [ -s "$CRASHDIR"/jsons/${char}.json ] && {
             ln -sf "$CRASHDIR"/jsons/${char}.json "$TMPDIR"/jsons/cust_${char}.json
-            mv -f "$TMPDIR"/jsons/${char}.json "$TMPDIR"/jsons_base #如果重复则临时备份
+            [ ! -f "$TMPDIR"/jsons/${char}.json ] || mv -f "$TMPDIR"/jsons/${char}.json "$TMPDIR"/jsons_base #如果重复则临时备份
         }
     done
     #以下为增量添加的自定义文件
@@ -468,15 +499,17 @@ test_json() { #测试自定义配置文件
         error_file=$(echo $error | grep -Eo 'cust.*\.json' | sed 's/cust_//g')
         [ "$error_file" = 'add_rules.json' ] && error_file="$CRASHDIR"/yamls/rules.yaml自定义规则 || error_file="$CRASHDIR"/jsons/$error_file
         logger "自定义配置文件校验失败，请检查【${error_file}】文件！" 31
+        [ "$dns_mod" = custom ] && return 1
         logger "尝试使用基础配置文件启动~" 33
         #清理自定义配置文件并还原基础配置
         rm -rf "$TMPDIR"/jsons/cust_*
         mv -f "$TMPDIR"/jsons_base/* "$TMPDIR"/jsons 2>/dev/null
     fi
+    return 0
 }
 
 modify_json() { #入口
-    extract_base_jsons
+    extract_base_jsons || return 1
     generate_basic_jsons
     gen_dns
     gen_outbounds
@@ -487,7 +520,7 @@ modify_json() { #入口
     generate_custom_rules_json
     normalize_and_finalize_jsons
     link_custom_jsons
-    test_json
+    test_json || return 1
     #清理缓存
     rm -rf "$TMPDIR"/*.json
     rm -rf "$TMPDIR"/jsons_base

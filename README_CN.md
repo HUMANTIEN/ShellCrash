@@ -28,6 +28,26 @@
 - **多模式运行**：支持路由模式、本机模式等多种流量转发模式切换。
 - **一键维护**：内置脚本在线更新功能，保持版本与功能的及时更迭。
 
+### eBPF 版本安装
+
+本 Fork 的 eBPF 功能位于 `dev` 分支。通过 SSH 登录设备并切换到 root，使用以下命令安装（不要使用上游仓库的安装地址）：
+
+```sh
+export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
+curl -fsSL "$url/install.sh" -o /tmp/install.sh && sh /tmp/install.sh
+```
+
+仅有 wget 的设备可使用：
+
+```sh
+export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
+wget -O /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
+```
+
+按提示选择安装位置和管理命令别名，执行 `. /etc/profile` 或重新登录，再运行所选别名（例如 `crash`）。已有 ShellCrash 安装请先备份配置并停止服务，再通过此 Fork 的安装/升级流程更新；不要切回上游更新源，否则可能覆盖新增功能。
+
+导入有效的 mihomo 配置文件或订阅后，按下方步骤启用 eBPF。OpenWrt 首次启动 eBPF 时自动补齐依赖并下载匹配的核心；不是安装时就接管流量。
+
 ### eBPF 透明代理（可选）
 
 新增 `Ebpf` 路由模式，原有 Redir、Mix、TProxy、Tun、纯代理及主旁路模式保持不变。
@@ -47,6 +67,36 @@
 
 停止服务或切换回原有路由模式后重启，mihomo 负责解除其 eBPF 挂载及路由，原有内核和转发方式恢复使用。
 
+**手动安装核心（可选）：** 适用于预下载、离线安装或自定义编译。将以下命令在有网络的 Linux 设备上执行：
+
+```sh
+(
+  set -e
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo '没有对应的预编译核心' >&2; exit 1 ;;
+  esac
+  asset="CrashCore.ebpf-linux-$arch.gz"
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a'
+  curl -fL -O "$base/$asset"
+  curl -fL -O "$base/$asset.sha256"
+  sha256sum -c "$asset.sha256"
+  gzip -dc "$asset" > CrashCore.ebpf
+  chmod 755 CrashCore.ebpf
+  ./CrashCore.ebpf -v
+)
+```
+
+将文件复制到实际 ShellCrash 安装目录（`$CRASHDIR/CrashCore.ebpf`），不要替换普通核心。跨架构预下载时手动选择目标架构的资产。独立运行及源码编译见 [mihomo Fork](https://github.com/HUMANTIEN/mihomo)。
+
+### 使用配置文件 DNS（关闭 DNS 覆写）
+
+在 **功能设置 → DNS 设置** 选择 `b) 使用配置文件 DNS（关闭 DNS 覆写）`，保存后重启。ShellCrash 保留配置中的 DNS 设置，不再生成 MIX、Route 或 Redir 模式的 DNS 配置。切回原模式即可恢复 DNS 自动生成。
+
+关闭覆写不等于关闭 DNS 流量劫持。通过同一菜单的 `c) DNS 流量劫持` 独立开关 53 端口劫持。传统防火墙模式下须确保 DNS 劫持端口（菜单 `7`）对应实际可用的 DNS 服务；eBPF 模式使用核心内部 DNS 解析器（无需 DNS 监听端口），且自定义 DNS 监听地址不能暴露到局域网或公网。若配置未启用 DNS，又不使用第三方 DNS 服务，请关闭 DNS 劫持。使用自定义 Fake-IP 范围时，传统模式中的常用端口限制和 CN IP 绕过设置可能影响流量接管，请按配置调整。
+
+
 ## :computer: 设备支持
 
 ShellCrash 旨在兼容绝大多数基于 Linux 内核的网络设备：
@@ -62,6 +112,8 @@ ShellCrash 旨在兼容绝大多数基于 Linux 内核的网络设备：
 ---
 
 ## :hammer_and_wrench: 安装指南
+
+> 本 Fork 请使用上方 [eBPF 版本安装](#ebpf-版本安装)。以下为上游 ShellCrash 的通用安装参考，不包含本 Fork 的新增功能。
 
 > [!TIP]
 > 若遇到连接失败或SSL相关问题，请尝试切换至其他安装镜像站。

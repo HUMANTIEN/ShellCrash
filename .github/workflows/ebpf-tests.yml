@@ -26,6 +26,7 @@ jobs:
       - name: Verify eBPF configuration, core selection, OpenWrt dependencies and lifecycle
         run: |
           sh tests/test_ebpf_config.sh
+          sh tests/test_dns_config.sh
           sh tests/test_ebpf_core.sh
           sh tests/test_ebpf_openwrt.sh
           sh tests/test_ebpf_runtime.sh

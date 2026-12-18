@@ -28,6 +28,26 @@
 - **Multiple Operation Modes**: Supports switching between various traffic forwarding modes, including Router mode and Local mode.
 - **One-Click Maintenance**: Built-in online update functionality to keep the script and features up to date.
 
+### Install the eBPF-enabled fork
+
+The eBPF integration is on this fork's `dev` branch. Log in to the device with SSH as root and install from this fork, not the upstream repository:
+
+```sh
+export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
+curl -fsSL "$url/install_en.sh" -o /tmp/install.sh && sh /tmp/install.sh
+```
+
+On devices with wget only:
+
+```sh
+export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
+wget -O /tmp/install.sh "$url/install_en.sh" && sh /tmp/install.sh
+```
+
+Choose the installation directory and command alias when prompted. Run `. /etc/profile` or reconnect, then launch the selected alias (for example, `crash`). If upgrading an existing installation, back up its configuration and stop the service first. Keep this fork's update source to avoid losing its additional features.
+
+Import a valid Mihomo configuration or subscription before enabling eBPF below. OpenWrt dependencies and the matching core are installed on the first eBPF startup, not when installing ShellCrash itself.
+
 ### Optional eBPF transparent proxy
 
 The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and bypass modes are unchanged.
@@ -47,6 +67,36 @@ No legacy transparent iptables/nftables, MAC/port filters, CN IP kernel bypass o
 
 Stop the service or select another routing mode and restart to return to the ordinary core and firewall path. Mihomo owns and cleans up its eBPF attachments and routes.
 
+**Manual core installation (optional):** For an offline device, a pre-downloaded core, or a custom build, download and verify the appropriate Linux asset:
+
+```sh
+(
+  set -e
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo 'No prebuilt core for this architecture' >&2; exit 1 ;;
+  esac
+  asset="CrashCore.ebpf-linux-$arch.gz"
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a'
+  curl -fL -O "$base/$asset"
+  curl -fL -O "$base/$asset.sha256"
+  sha256sum -c "$asset.sha256"
+  gzip -dc "$asset" > CrashCore.ebpf
+  chmod 755 CrashCore.ebpf
+  ./CrashCore.ebpf -v
+)
+```
+
+Copy the file to the actual ShellCrash installation directory (`$CRASHDIR/CrashCore.ebpf`), without replacing the ordinary core. When downloading on a different architecture, select the target architecture manually. See the [Mihomo fork](https://github.com/HUMANTIEN/mihomo) for standalone operation and source builds.
+
+### Use DNS from configuration (disable DNS override)
+
+Under **Settings → DNS settings**, select `b) Use DNS from configuration (disable DNS override)` and restart. ShellCrash preserves the configuration's DNS settings instead of generating its MIX, Route or Redir DNS settings. Select a previous DNS mode to restore automatic generation.
+
+Disabling DNS override is not the same as disabling traffic DNS hijacking. Use `c) Traffic DNS hijacking` to toggle port 53 hijacking separately. With traditional firewall routing, ensure the DNS redirect port (menu `7`) points to a working DNS service. eBPF uses the core's internal DNS resolver (no DNS listen port required), and custom DNS listeners must not expose DNS to the LAN or WAN. If DNS is disabled in the configuration and there is no external DNS service, turn off DNS hijacking. For custom Fake-IP ranges, adjust legacy common-port limits and CN IP bypass if they interfere with traffic interception.
+
+
 ## :computer: Device Support
 
 ShellCrash is designed to be compatible with the vast majority of network devices based on the Linux kernel:
@@ -62,6 +112,8 @@ ShellCrash is designed to be compatible with the vast majority of network device
 ---
 
 ## :hammer_and_wrench: Installation Guide
+
+> For this fork, use [Install the eBPF-enabled fork](#install-the-ebpf-enabled-fork) above. The following commands refer to the upstream ShellCrash installation and do not include this fork's additions.
 
 > [!TIP]
 > If you encounter connection failures or SSL-related issues, please try switching to an alternative installation mirror.

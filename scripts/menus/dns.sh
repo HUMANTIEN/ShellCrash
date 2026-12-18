@@ -17,16 +17,24 @@ set_dns_mod() {
         content_line "1) $DNS_SET_TO MIX$COMMON_MOD：\t\033[32m$DNS_MODE_MIX_DESC\033[0m"
         content_line "2) $DNS_SET_TO Route$COMMON_MOD：\t\033[32m$DNS_MODE_ROUTE_DESC\033[0m"
         content_line "3) $DNS_SET_TO Redir$COMMON_MOD：\t\033[33m$DNS_MODE_REDIR_DESC\033[0m"
+        content_line "b) \033[32m$DNS_MODE_CUSTOM\033[0m"
+        content_line "c) $DNS_HIJACK_SWITCH：\033[36m${dns_redir:-ON}\033[0m"
         content_line ""
-        content_line "4) $DNS_MENU_PROTECT：\t \033[36m$dns_protect\033[0m\t$DNS_PROTECT_DESC"
-        content_line "5) $DNS_MENU_HOSTS：\t \033[36m$hosts_opt\033[0m\t$DNS_HOSTS_DESC"
-        content_line "6) $DNS_MENU_ECS：\t \033[36m$ecs_subnet\033[0m\t$DNS_ECS_DESC"
+        if [ "$dns_mod" = custom ]; then
+            content_line "\033[33m$DNS_CUSTOM_NOTICE\033[0m"
+        else
+            content_line "4) $DNS_MENU_PROTECT：\t \033[36m$dns_protect\033[0m\t$DNS_PROTECT_DESC"
+            content_line "5) $DNS_MENU_HOSTS：\t \033[36m$hosts_opt\033[0m\t$DNS_HOSTS_DESC"
+            content_line "6) $DNS_MENU_ECS：\t \033[36m$ecs_subnet\033[0m\t$DNS_ECS_DESC"
+        fi
         content_line "7) $DNS_MENU_REDIR：\033[36m$dns_redir_port\033[0m\t$DNS_REDIR_PORT_DESC"
-        [ "$dns_mod" = "mix" ] &&
-            content_line "8) \033[33m$DNS_FAKEIP_MENU\033[0m"
-        content_line "9) \033[36m$DNS_ADV_MENU\033[0m"
-        [ "$dns_mod" = "mix" ] || [ "$dns_mod" = "route" ] &&
-            content_line "a) \033[32m$DNS_DIRECT_MENU\033[0m"
+        if [ "$dns_mod" != custom ]; then
+            [ "$dns_mod" = "mix" ] &&
+                content_line "8) \033[33m$DNS_FAKEIP_MENU\033[0m"
+            content_line "9) \033[36m$DNS_ADV_MENU\033[0m"
+            [ "$dns_mod" = "mix" ] || [ "$dns_mod" = "route" ] &&
+                content_line "a) \033[32m$DNS_DIRECT_MENU\033[0m"
+        fi
         content_line ""
         content_line "0) $COMMON_BACK"
         separator_line "="
@@ -49,6 +57,22 @@ set_dns_mod() {
             setconfig dns_mod "$dns_mod"
             msg_alert "\033[36m$DNS_SET_OK：$dns_mod\033[0m"
             ;;
+        b)
+            dns_mod=custom
+            setconfig dns_mod "$dns_mod"
+            msg_alert "\033[36m$DNS_SET_OK：$dns_mod\033[0m"
+            ;;
+        c)
+            if [ "$dns_redir" = OFF ]; then dns_redir=ON; else dns_redir=OFF; fi
+            setconfig dns_redir "$dns_redir"
+            common_success
+            ;;
+        4 | 5 | 6 | 8 | 9)
+            if [ "$dns_mod" = custom ]; then
+                msg_alert "\033[33m$DNS_CUSTOM_MANAGED_ONLY\033[0m"
+                continue
+            fi
+            case "$num" in
         4)
             if [ "$dns_protect" = ON ]; then
                 dns_protect=OFF
@@ -76,14 +100,25 @@ set_dns_mod() {
             setconfig ecs_subnet "$ecs_subnet"
             common_success
             ;;
+        8) fake_ip_filter ;;
+        9) set_dns_adv ;;
+            esac
+            ;;
         7)
             while true; do
-                comp_box "\033[31m$DNS_REDIR_WARN\033[0m" \
-                    "\033[33m$DNS_REDIR_HINT 127.0.0.1:$dns_port\033[0m" \
-                    "" \
-                    "\033[36m$DNS_INPUT_REDIR_PORT\033[0m" \
-                    "$DNS_INPUT_REDIR_RESET" \
-                    "$DNS_INPUT_REDIR_BACK"
+                if [ "$dns_mod" = custom ]; then
+                    comp_box "\033[33m$DNS_CUSTOM_REDIR_HINT\033[0m" \
+                        "\033[36m$DNS_CUSTOM_INPUT_REDIR_PORT\033[0m" \
+                        "$DNS_INPUT_REDIR_RESET" \
+                        "$DNS_INPUT_REDIR_BACK"
+                else
+                    comp_box "\033[31m$DNS_REDIR_WARN\033[0m" \
+                        "\033[33m$DNS_REDIR_HINT 127.0.0.1:$dns_port\033[0m" \
+                        "" \
+                        "\033[36m$DNS_INPUT_REDIR_PORT\033[0m" \
+                        "$DNS_INPUT_REDIR_RESET" \
+                        "$DNS_INPUT_REDIR_BACK"
+                fi
                 read -r -p "$DNS_INPUT> " num
                 case "$num" in
                 0)
@@ -97,7 +132,7 @@ set_dns_mod() {
                     ;;
                 *)
                     if [ "$num" -ge 1 ] && [ "$num" -lt 65535 ]; then
-                        if netstat -ntul 2>/dev/null | grep -q ":$num " || ss -ntul 2>/dev/null | grep -q ":$num "; then
+                        if [ "$dns_mod" = custom ] || netstat -ntul 2>/dev/null | grep -q ":$num " || ss -ntul 2>/dev/null | grep -q ":$num "; then
                             dns_redir_port="$num"
                             setconfig dns_redir_port "$dns_redir_port"
                             common_success
@@ -111,12 +146,6 @@ set_dns_mod() {
                     ;;
                 esac
             done
-            ;;
-        8)
-            fake_ip_filter
-            ;;
-        9)
-            set_dns_adv
             ;;
         a)
             if [ "$dns_mod" = "mix" ] || [ "$dns_mod" = "route" ]; then

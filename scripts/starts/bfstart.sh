@@ -136,7 +136,7 @@ if echo "$crashcore" | grep -q 'singbox'; then
     . "$CRASHDIR"/starts/singbox_check.sh && singbox_check
     [ -d "$TMPDIR"/jsons ] && rm -rf "$TMPDIR"/jsons/* || mkdir -p "$TMPDIR"/jsons #准备目录
     if [ "$disoverride" != "1" ]; then
-        . "$CRASHDIR"/starts/singbox_modify.sh && modify_json
+        . "$CRASHDIR"/starts/singbox_modify.sh && modify_json || exit 1
     else
         ln -sf "$core_config" "$TMPDIR"/jsons/config.json
     fi

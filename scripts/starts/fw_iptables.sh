@@ -277,11 +277,11 @@ start_iptables() { #iptables配置总入口
     # 修复了原本双刀号 $$vm_ipv4 会变为进程 PID_ipv4 的语法错误问题
     [ "$vm_redir" = "ON" ] && [ -n "$vm_ipv4" ] && {
         JUMP="REDIRECT --to-ports $redir_port"                    #跳转劫持的具体命令
-        start_ipt_dns iptables PREROUTING shellcrash_vm_dns       #ipv4-局域网dns转发
+        [ "$dns_redir" != OFF ] && start_ipt_dns iptables PREROUTING shellcrash_vm_dns #ipv4-局域网dns转发
         start_ipt_route iptables nat PREROUTING shellcrash_vm tcp #ipv4-局域网tcp转发
     }
     #启动DNS劫持
-    [ "$firewall_area" -le 3 ] && {
+    [ "$dns_redir" != OFF ] && [ "$firewall_area" -le 3 ] && {
         [ "$lan_proxy" = true ] && {
             start_ipt_dns iptables PREROUTING shellcrash_dns #ipv4-局域网dns转发
             if $ip6table -j REDIRECT -h 2>/dev/null | grep -q '\--to-ports'; then

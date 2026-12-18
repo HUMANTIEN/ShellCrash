@@ -169,7 +169,7 @@ start_nftables() { #nftables配置总入口
     #公网访问防火墙
     [ "$fw_wan" != OFF ] && [ "$systype" != 'container' ] && start_nft_wan
     #启动DNS劫持
-    [ "$firewall_area" -le 3 ] && {
+    [ "$dns_redir" != OFF ] && [ "$firewall_area" -le 3 ] && {
         [ "$lan_proxy" = true ] && start_nft_dns prerouting prerouting #局域网dns转发
         [ "$local_proxy" = true ] && start_nft_dns output output       #本机dns转发
     }
@@ -210,7 +210,7 @@ start_nftables() { #nftables配置总入口
         [ "$local_proxy" = true ] && start_nft_route output output route -150
     }
     [ "$vm_redir" = "ON" ] && [ -n "$$vm_ipv4" ] && {
-        start_nft_dns prerouting_vm prerouting
+        [ "$dns_redir" != OFF ] && start_nft_dns prerouting_vm prerouting
         JUMP="meta l4proto tcp redirect to $redir_port" #跳转劫持的具体命令
         start_nft_route prerouting_vm prerouting nat -100
     }

@@ -18,7 +18,7 @@ prepare_clash_base_config() {
     [ "$crashcore" = 'meta' ] && {
         [ -z "$(grep 'PROCESS' "$CRASHDIR"/yamls/*.yaml)" ] && find_process='find-process-mode: "off"'
         #ecs优化
-        [ "$ecs_subnet" = ON ] && {
+        [ "$dns_mod" != custom ] && [ "$ecs_subnet" = ON ] && {
             . "$CRASHDIR"/libs/get_ecsip.sh
             if [ -n "$ecs_address" ];then
                 dns_fallback=$(echo "$dns_fallback, " | sed "s|, |#ecs-override=true\&ecs=$ecs_address, |g" | sed 's|, $||')
@@ -28,8 +28,10 @@ prepare_clash_base_config() {
         }
     }
     #dns配置
-    if { [ "$redir_mod" = Ebpf ] && [ -z "$ebpf_custom_dns" ]; } ||
-        { [ "$redir_mod" != Ebpf ] && [ -z "$(cat "$CRASHDIR"/yamls/user.yaml 2>/dev/null | grep '^dns:')" ]; }; then
+    if [ "$dns_mod" != custom ] && {
+        { [ "$redir_mod" = Ebpf ] && [ -z "$ebpf_custom_dns" ]; } ||
+        { [ "$redir_mod" != Ebpf ] && [ -z "$(cat "$CRASHDIR"/yamls/user.yaml 2>/dev/null | grep '^dns:')" ]; }
+    }; then
         [ "$crashcore" != meta ] && dns_resolver='223.5.5.5'
         cat >"$TMPDIR"/dns.yaml <<EOF
 dns:
@@ -130,7 +132,7 @@ routing-mark: $routing_mark
 unified-delay: true
 EOF
     #读取本机hosts并生成配置文件
-    if [ "$hosts_opt" != "OFF" ] && [ -z "$(grep -aE '^hosts:' "$CRASHDIR"/yamls/user.yaml 2>/dev/null)" ]; then
+    if [ "$dns_mod" != custom ] && [ "$hosts_opt" != "OFF" ] && [ -z "$(grep -aE '^hosts:' "$CRASHDIR"/yamls/user.yaml 2>/dev/null)" ]; then
         #NTP劫持
         cat >"$TMPDIR"/hosts.yaml <<EOF
 use-system-hosts: true
@@ -264,6 +266,117 @@ preserve_geodata_yaml() {
     done
 }
 
+# Extract or exclude complete top-level DNS mappings, without rewriting their values.
+# This follows the block YAML layout used by the existing config merger.
+clash_dns_yaml_parts() {
+    awk -v wanted="$2" -v exclude="$3" '
+        function key(s) {
+            if(s ~ /^[a-zA-Z0-9_-]+[ \t]*:/) sub(/[ \t]*:.*/, "", s)
+            else if(s ~ /^\047[a-zA-Z0-9_-]+\047[ \t]*:/ || s ~ /^\042[a-zA-Z0-9_-]+\042[ \t]*:/) {
+                sub(/[ \t]*:.*/, "", s); s=substr(s, 2, length(s)-2)
+            } else s=""
+            return s
+        }
+        /^[^[:space:]#]/ {
+            if($0 !~ /^[][}]/) active=key($0)
+            if(exclude) emit=(active!="dns" && active!="hosts" && active!="use-system-hosts" && active!="profile")
+            else emit=(active==wanted)
+            if(!exclude && emit && key($0)==wanted && ++count>1) exit 1
+        }
+        emit || (exclude && !active) { print }
+    ' "$1"
+}
+
+# Validate DNS interception without changing the configured listener or resolver.
+validate_custom_clash_dns() {
+    if [ "$redir_mod" = Ebpf ]; then
+        ebpf_extract_yaml "$TMPDIR/dns.yaml" 1 >/dev/null || return 1
+    fi
+    [ "$dns_redir" = OFF ] && return 0
+    if [ "$redir_mod" = Ebpf ]; then
+        required_port=
+    elif { [ "$firewall_mod" = iptables ] || [ "$firewall_mod" = nftables ]; } &&
+        { [ "$firewall_area" = 1 ] || [ "$firewall_area" = 2 ] || [ "$firewall_area" = 3 ] || [ "$vm_redir" = ON ]; } &&
+        [ "${dns_redir_port:-$dns_port}" = "$dns_port" ]; then
+        required_port=$dns_port
+    else
+        return 0
+    fi
+    if ! awk -v port="$required_port" '
+        function value(s) {
+            sub(/^[^:]*:[ \t]*/, "", s); sub(/[ \t]+#.*/, "", s); sub(/[ \t\r]+$/, "", s)
+            if(s ~ /^\047.*\047$/ || s ~ /^\042.*\042$/) s=substr(s, 2, length(s)-2)
+            return s
+        }
+        function field(s) {
+            sub(/^[ \t]+/, "", s)
+            if(s ~ /^(enable|\047enable\047|\042enable\042)[ \t]*:/) enabled=value(s)
+            if(s ~ /^(listen|\047listen\047|\042listen\042)[ \t]*:/) listen=value(s)
+        }
+        # Split an inline flow mapping only on delimiters outside nested values and strings.
+        function flow_fields(s, i,c,depth,q,piece) {
+            for(i=1; i<=length(s); i++) {
+                c=substr(s,i,1)
+                if(q!="") {
+                    piece=piece c
+                    if(q=="\042" && c=="\\") piece=piece substr(s,++i,1)
+                    else if(c==q) q=""
+                } else if(c=="\047" || c=="\042") { q=c; piece=piece c }
+                else if(c=="{" || c=="[") { if(depth++) piece=piece c }
+                else if(c=="}" || c=="]") { if(--depth) piece=piece c; else { field(piece); return } }
+                else if(c=="," && depth==1) { field(piece); piece="" }
+                else if(depth) piece=piece c
+            }
+        }
+        /^[ \t]*(#|$)/ { next }
+        /^(dns|\047dns\047|\042dns\042)[ \t]*:[ \t]*\{/ { flow=1; flow_text=value($0); next }
+        flow { flow_text=flow_text " " $0; next }
+        /^[ \t]+/ {
+            s=$0; sub(/^ +/, "", s); indent=length($0)-length(s)
+            if(!child) child=indent
+            if(indent==child) field(s)
+        }
+        END {
+            if(flow) flow_fields(flow_text)
+            if(enabled!="true" || (port!="" && listen !~ (":" port "$"))) exit 1
+        }
+    ' "$TMPDIR/dns.yaml"; then
+        logger "自定义 DNS 劫持需要启用配置文件中的 DNS，并确保 DNS 监听端口与劫持端口一致！" 31
+        return 1
+    fi
+}
+
+prepare_custom_clash_dns() {
+    # user.yaml 优先，其次 others.yaml，最后订阅；每个键仅合并一次。
+    for dns_key in dns hosts use-system-hosts profile; do
+        dns_part="$TMPDIR/$dns_key.yaml"
+        : >"$dns_part"
+        for dns_source in "$yaml_user_path" "$yaml_others_path" "$core_config"; do
+            [ -s "$dns_source" ] || continue
+            if ! clash_dns_yaml_parts "$dns_source" "$dns_key" 0 >"$dns_part"; then
+                logger "自定义 DNS 配置中存在重复的 ${dns_key} 键！" 31
+                return 1
+            fi
+            [ -s "$dns_part" ] && break
+        done
+    done
+    validate_custom_clash_dns || return 1
+    cat "$TMPDIR/use-system-hosts.yaml" "$TMPDIR/profile.yaml" >>"$TMPDIR/hosts.yaml"
+    # The selected DNS keys are in dns.yaml/hosts.yaml; remove them from overrides.
+    for dns_override in user others; do
+        case "$dns_override" in
+            user) dns_source=$yaml_user_path ;;
+            others) dns_source=$yaml_others_path ;;
+        esac
+        [ -s "$dns_source" ] || continue
+        clash_dns_yaml_parts "$dns_source" '' 1 >"$TMPDIR/custom_$dns_override.yaml" || return 1
+        case "$dns_override" in
+            user) yaml_user_path="$TMPDIR/custom_user.yaml" ;;
+            others) yaml_others_path="$TMPDIR/custom_others.yaml" ;;
+        esac
+    done
+}
+
 merger_yaml() {
     #mix和route模式生成rule-providers
     [ "$dns_mod" = "mix" ] || [ "$dns_mod" = "route" ] && ! grep -Eq '^[[:space:]]*cn:' "$TMPDIR"/rule-providers.yaml && ! grep -q '^rule-providers' "$CRASHDIR"/yamls/others.yaml 2>/dev/null && {
@@ -280,7 +393,10 @@ merger_yaml() {
     if [ "$redir_mod" = Ebpf ]; then
         yaml_user_path=$ebpf_yaml_user
         yaml_others_path=$ebpf_yaml_others
-        yaml_user= yaml_others= yaml_dns= yaml_hosts=
+    fi
+    yaml_user= yaml_others= yaml_dns= yaml_hosts=
+    if [ "$dns_mod" = custom ]; then
+        prepare_custom_clash_dns || return 1
     fi
     [ -s "$yaml_user_path" ] && {
         yaml_user="$yaml_user_path"
@@ -306,11 +422,11 @@ merger_yaml() {
 }
 
 test_yaml() {
-    # eBPF 启动失败必须报错退出，不能回退到其他配置。
-    if [ "$redir_mod" = Ebpf ]; then
+    # eBPF 和自定义 DNS 模式不能在校验失败时回退并丢失用户 DNS 配置。
+    if [ "$redir_mod" = Ebpf ] || [ "$dns_mod" = custom ]; then
         if ! ebpf_test_output=$("$TMPDIR"/CrashCore -t -d "$BINDIR" -f "$TMPDIR"/config.yaml 2>&1); then
             logger "$ebpf_test_output" 31
-            logger "eBPF 配置文件校验失败，已停止启动！" 31
+            logger "配置文件校验失败，已停止启动！" 31
             mv -f "$TMPDIR"/config.yaml "$TMPDIR"/error.yaml
             return 1
         fi
@@ -335,7 +451,7 @@ finalize_clash_yaml() {
     #建立软连接
     [ ""$TMPDIR"" = ""$BINDIR"" ] || ln -sf "$TMPDIR"/config.yaml "$BINDIR"/config.yaml 2>/dev/null || cp -f "$TMPDIR"/config.yaml "$BINDIR"/config.yaml
     #清理缓存
-    for char in $yaml_char set set_bak dns hosts geodata geodata_base ebpf_user ebpf_others; do
+    for char in $yaml_char set set_bak dns hosts geodata geodata_base ebpf_user ebpf_others custom_user custom_others use-system-hosts profile; do
         rm -f "$TMPDIR"/${char}.yaml
     done
 }
@@ -346,20 +462,17 @@ modify_yaml() {
         . "$CRASHDIR"/libs/ebpf_config.sh || return 1
         ebpf_validate_config || return 1
         ebpf_prepare_yaml || return 1
-        # A failed earlier attempt must not leak generated DNS into a custom one.
-        rm -f "$TMPDIR"/dns.yaml "$TMPDIR"/hosts.yaml
     fi
+    # A failed earlier attempt must not leak generated DNS or hosts into a custom one.
+    rm -f "$TMPDIR"/dns.yaml "$TMPDIR"/hosts.yaml
     prepare_clash_base_config
     generate_set_and_hosts_yaml
     split_and_customize_yaml_parts
     add_custom_inbounds_and_rules
     if [ "$redir_mod" = Ebpf ]; then
         ebpf_write_listener || return 1
-        merger_yaml || return 1
-        test_yaml || return 1
-    else
-        merger_yaml
-        test_yaml
     fi
+    merger_yaml || return 1
+    test_yaml || return 1
     finalize_clash_yaml
 }

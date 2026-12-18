@@ -58,12 +58,12 @@ rm -f "$TMPDIR"/ebpf-started
 [ "$firewall_mod" = 'nftables' -a "$ipv6_redir" = "ON" ] &&
     /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh start
 #修复部分虚拟机dns查询失败的问题
-[ "$firewall_area" = 2 -o "$firewall_area" = 3 ] && [ -z "$(grep '127.0.0.1' /etc/resolv.conf 2>/dev/null)" ] && [ "$systype" != 'container' ] && {
+[ "$dns_redir" != OFF ] && [ "$dns_mod" != custom ] && [ "$firewall_area" = 2 -o "$firewall_area" = 3 ] && [ -z "$(grep '127.0.0.1' /etc/resolv.conf 2>/dev/null)" ] && [ "$systype" != 'container' ] && {
     line=$(grep -n 'nameserver' /etc/resolv.conf | awk -F: 'FNR==1{print $1}')
     sed -i "$line i\nameserver 127.0.0.1 #shellcrash-dns-repair" /etc/resolv.conf >/dev/null 2>&1
 }
 #移除openwrt-dnsmasq的DNS重定向
-[ "$(uci get dhcp.@dnsmasq[0].dns_redirect 2>/dev/null)" = 1 ] && {
+[ "$dns_redir" != OFF ] && [ "$(uci get dhcp.@dnsmasq[0].dns_redirect 2>/dev/null)" = 1 ] && {
         uci del dhcp.@dnsmasq[0].dns_redirect
         uci commit dhcp.@dnsmasq[0]
 }
