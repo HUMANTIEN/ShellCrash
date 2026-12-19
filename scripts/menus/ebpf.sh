@@ -50,6 +50,7 @@ ebpf_config_menu() (
             1|3)
                 content_line "4) $SET_EBPF_INTERFACES：\033[36m${ebpf_interfaces:-$COMMON_UNSET}\033[0m"
                 content_line "5) $SET_EBPF_CIDRS：\033[36m${ebpf_source_cidrs:-$COMMON_UNSET}\033[0m"
+                content_line "8) $SET_EBPF_DNS_PROFILES：\033[36m${ebpf_dns_profiles:-$COMMON_UNSET}\033[0m"
                 ;;
         esac
         case "$firewall_area" in
@@ -68,6 +69,7 @@ ebpf_config_menu() (
                 fi
                 ;;
         esac
+        content_line "9) $SET_EBPF_DNS_IPV6：\033[36m${ebpf_dns_ipv6:-$SET_EBPF_DNS_IPV6_DEFAULT}\033[0m"
         btm_box "s) $SET_EBPF_APPLY" "$SET_EBPF_CANCEL_HINT" "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT> " num || return 1
         case "$num" in
@@ -120,10 +122,33 @@ ebpf_config_menu() (
                     *) errornum ;;
                 esac
                 ;;
+            8)
+                case "$firewall_area" in
+                    1|3)
+                        comp_box "$SET_EBPF_DNS_PROFILES_HINT" "$SET_EBPF_DNS_POLICY_CORE"
+                        IFS= read -r -p "$COMMON_INPUT> " ebpf_dns_profiles || return 1
+                        ;;
+                    *) errornum ;;
+                esac
+                ;;
+            9)
+                comp_box "$SET_EBPF_DNS_IPV6_HINT" "$SET_EBPF_DNS_POLICY_CORE" \
+                    "1) $SET_EBPF_DNS_IPV6_DEFAULT" "2) off" "3) fake-ip" "0) $COMMON_BACK"
+                read -r -p "$COMMON_INPUT> " num || return 1
+                case "$num" in
+                    1) ebpf_dns_ipv6='' ;;
+                    2) ebpf_dns_ipv6=off ;;
+                    3) ebpf_dns_ipv6=fake-ip ;;
+                    ''|0) ;;
+                    *) errornum ;;
+                esac
+                ;;
             s)
                 if validation_error=$(ebpf_validate_config 2>&1); then
                     ebpf_menu_save_value ebpf_interfaces "$ebpf_interfaces" &&
                     ebpf_menu_save_value ebpf_source_cidrs "$ebpf_source_cidrs" &&
+                    ebpf_menu_save_value ebpf_dns_profiles "$ebpf_dns_profiles" &&
+                    ebpf_menu_save_value ebpf_dns_ipv6 "$ebpf_dns_ipv6" &&
                     ebpf_menu_save_value ebpf_cgroup_path "$ebpf_cgroup_path" &&
                     setconfig ebpf_local_plane "$ebpf_local_plane" &&
                     setconfig firewall_area "$firewall_area" &&

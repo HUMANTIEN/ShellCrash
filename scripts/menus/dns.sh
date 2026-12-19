@@ -18,7 +18,13 @@ set_dns_mod() {
         content_line "2) $DNS_SET_TO Route$COMMON_MOD：\t\033[32m$DNS_MODE_ROUTE_DESC\033[0m"
         content_line "3) $DNS_SET_TO Redir$COMMON_MOD：\t\033[33m$DNS_MODE_REDIR_DESC\033[0m"
         content_line "b) \033[32m$DNS_MODE_CUSTOM\033[0m"
-        content_line "c) $DNS_HIJACK_SWITCH：\033[36m${dns_redir:-ON}\033[0m"
+        case "${dns_redir:-ON}" in
+            LAN) dns_scope_label=$DNS_HIJACK_LAN ;;
+            LOCAL) dns_scope_label=$DNS_HIJACK_LOCAL ;;
+            OFF) dns_scope_label=$DNS_HIJACK_OFF ;;
+            *) dns_scope_label=$DNS_HIJACK_ON ;;
+        esac
+        content_line "c) $DNS_HIJACK_SWITCH：\033[36m$dns_scope_label\033[0m"
         content_line ""
         if [ "$dns_mod" = custom ]; then
             content_line "\033[33m$DNS_CUSTOM_NOTICE\033[0m"
@@ -63,7 +69,20 @@ set_dns_mod() {
             msg_alert "\033[36m$DNS_SET_OK：$dns_mod\033[0m"
             ;;
         c)
-            if [ "$dns_redir" = OFF ]; then dns_redir=ON; else dns_redir=OFF; fi
+            comp_box "$DNS_HIJACK_SWITCH" "$DNS_HIJACK_SCOPE_DESC"
+            content_line "1) $DNS_HIJACK_ON"
+            content_line "2) $DNS_HIJACK_LAN"
+            content_line "3) $DNS_HIJACK_LOCAL"
+            content_line "4) $DNS_HIJACK_OFF"
+            content_line "0) $COMMON_BACK"
+            read -r -p "$COMMON_INPUT> " num
+            case "$num" in
+                1) dns_redir=ON ;;
+                2) dns_redir=LAN ;;
+                3) dns_redir=LOCAL ;;
+                4) dns_redir=OFF ;;
+                *) continue ;;
+            esac
             setconfig dns_redir "$dns_redir"
             common_success
             ;;

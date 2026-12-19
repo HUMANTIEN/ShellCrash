@@ -51,6 +51,7 @@ modprobe() {
     return 0
 }
 
+. "$ROOT/scripts/libs/dns_hijack.sh"
 . "$ROOT/scripts/starts/fw_nftables.sh"
 rules=$(start_nftables || :)
 

@@ -94,8 +94,22 @@ wget -O /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
 
 在 **功能设置 → DNS 设置** 选择 `b) 使用配置文件 DNS（关闭 DNS 覆写）`，保存后重启。ShellCrash 保留配置中的 DNS 设置，不再生成 MIX、Route 或 Redir 模式的 DNS 配置。切回原模式即可恢复 DNS 自动生成。
 
-关闭覆写不等于关闭 DNS 流量劫持。通过同一菜单的 `c) DNS 流量劫持` 独立开关 53 端口劫持。传统防火墙模式下须确保 DNS 劫持端口（菜单 `7`）对应实际可用的 DNS 服务；eBPF 模式使用核心内部 DNS 解析器（无需 DNS 监听端口），且自定义 DNS 监听地址不能暴露到局域网或公网。若配置未启用 DNS，又不使用第三方 DNS 服务，请关闭 DNS 劫持。使用自定义 Fake-IP 范围时，传统模式中的常用端口限制和 CN IP 绕过设置可能影响流量接管，请按配置调整。
+关闭覆写不等于关闭 DNS 流量劫持。通过同一菜单的 `c) DNS 流量劫持` 选择同时劫持、关闭、不劫持本机或仅劫持本机，这不会改变普通流量的代理范围。传统防火墙模式下须确保 DNS 劫持端口（菜单 `7`）对应实际可用的 DNS 服务；eBPF 模式使用核心内部 DNS 解析器（无需 DNS 监听端口），且自定义 DNS 监听地址不能暴露到局域网或公网。若配置未启用 DNS，又不使用第三方 DNS 服务，请关闭 DNS 劫持。使用自定义 Fake-IP 范围时，传统模式中的常用端口限制和 CN IP 绕过设置可能影响流量接管，请按配置调整。
 
+
+### eBPF 容器 DNS 策略与 AAAA 保护
+
+在 **功能设置 → 路由模式 → eBPF** 的 `8) 下游 DNS 按来源策略` 填写源网段，格式为 `CIDR=A 策略,AAAA 策略`，多项用空格分隔。例如：
+
+```text
+172.17.0.0/16=fake-ip,off 172.17.2.0/24=real-ip,fake-ip
+```
+
+此例的 `/16` 返回 Fake-IP A、不返回 AAAA；其中 `/24` 优先匹配，返回真实 A，并允许符合条件的 Fake-IP AAAA。网段必须已被下游接口和源 CIDR 接管，策略不会扩大代理范围。`9) 受劫持 DNS 的默认 AAAA 策略` 可单独保护本机和下游的受劫持查询；配置来源策略且默认选「沿用核心」时，未匹配下游的 AAAA 默认关闭。
+
+`fake-ip` AAAA 仅在上游确认域名同时有 A 和 AAAA、DNS 配置已启用 IPv6 和 `fake-ip-range6`、eBPF IPv6 接管就绪且内核有可用 IPv6 出口路由时返回合成地址；否则返回无 AAAA 记录，不回退真实 IPv6。内核路由不等于公网可达。保护也会过滤 HTTPS/SVCB 地址提示，但不覆盖未接管的 DNS、DoH/DoT 或应用直接连接公网 IPv6。
+
+此功能需要 `CrashCore.ebpf -v` 显示 `ebpf_dns_policy`。旧专用核心仍可使用原有模式，但不能执行新策略；请从带该功能的 [mihomo Fork](https://github.com/HUMANTIEN/mihomo/tree/Alpha) 构建兼容核心并安装到 `$CRASHDIR/CrashCore.ebpf`。
 
 ## :computer: 设备支持
 

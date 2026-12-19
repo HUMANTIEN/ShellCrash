@@ -20,7 +20,7 @@ cat >"$CRASHDIR/starts/fw_getlanip.sh" <<'EOF'
 exit 90
 EOF
 : >"$CRASHDIR/libs/check_cmd.sh"
-cp "$repo/scripts/libs/ebpf_runtime.sh" "$CRASHDIR/libs/"
+cp "$repo/scripts/libs/ebpf_runtime.sh" "$repo/scripts/libs/dns_hijack.sh" "$CRASHDIR/libs/"
 redir_mod=Ebpf
 . "$CRASHDIR/starts/fw_start.sh"
 [ -f "$TMPDIR/ebpf-started" ]

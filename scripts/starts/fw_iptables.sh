@@ -22,7 +22,7 @@ start_ipt_route() { #iptables-route通用工具
     }
     #创建新的shellcrash链表
     "$1" $w -t "$2" -N "$4"
-    #过滤dns
+    #端口 53 仅由专用 DNS 链劫持，其余 DNS 流量直连
     "$1" $w -t "$2" -A "$4" -p tcp --dport 53 -j RETURN
     "$1" $w -t "$2" -A "$4" -p udp --dport 53 -j RETURN
     #防回环
@@ -277,12 +277,12 @@ start_iptables() { #iptables配置总入口
     # 修复了原本双刀号 $$vm_ipv4 会变为进程 PID_ipv4 的语法错误问题
     [ "$vm_redir" = "ON" ] && [ -n "$vm_ipv4" ] && {
         JUMP="REDIRECT --to-ports $redir_port"                    #跳转劫持的具体命令
-        [ "$dns_redir" != OFF ] && start_ipt_dns iptables PREROUTING shellcrash_vm_dns #ipv4-局域网dns转发
+        dns_hijack_enabled shared && start_ipt_dns iptables PREROUTING shellcrash_vm_dns #ipv4-局域网dns转发
         start_ipt_route iptables nat PREROUTING shellcrash_vm tcp #ipv4-局域网tcp转发
     }
     #启动DNS劫持
-    [ "$dns_redir" != OFF ] && [ "$firewall_area" -le 3 ] && {
-        [ "$lan_proxy" = true ] && {
+    [ "$firewall_area" -le 3 ] && {
+        [ "$lan_proxy" = true ] && dns_hijack_enabled shared && {
             start_ipt_dns iptables PREROUTING shellcrash_dns #ipv4-局域网dns转发
             if $ip6table -j REDIRECT -h 2>/dev/null | grep -q '\--to-ports'; then
                 start_ipt_dns ip6tables PREROUTING shellcrashv6_dns #ipv6-局域网dns转发
@@ -291,7 +291,7 @@ start_iptables() { #iptables配置总入口
                 $ip6table -I INPUT -p udp --dport 53 -j REJECT >/dev/null 2>&1
             fi
         }
-        [ "$local_proxy" = true ] && start_ipt_dns iptables OUTPUT shellcrash_dns_out #ipv4-本机dns转发
+        [ "$local_proxy" = true ] && dns_hijack_enabled local && start_ipt_dns iptables OUTPUT shellcrash_dns_out #ipv4-本机dns转发
     }
     #屏蔽QUIC
     [ "$quic_rj" = 'ON' -a "$lan_proxy" = true -a "$redir_mod" != "Redir" ] && {

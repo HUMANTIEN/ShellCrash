@@ -9,13 +9,13 @@ trap 'rm -rf "$test_dir"' EXIT HUP INT TERM
 fail() { echo "FAIL: $*" >&2; exit 1; }
 logger() { :; }
 contains() { grep -qFx -- "$1" "$2" || fail "missing line $1"; }
-reject() { if ( "$@" ) >/dev/null 2>&1; then fail "unexpected success: $*"; fi; }
+assert_rejected() { if ( "$@" ) >/dev/null 2>&1; then fail "unexpected success: $*"; fi; }
 
 CRASHDIR="$test_dir/crash"
 TMPDIR="$CRASHDIR/tmp"
 BINDIR="$TMPDIR"
 mkdir -p "$CRASHDIR/yamls" "$CRASHDIR/libs" "$TMPDIR"
-cp "$scripts/libs/ebpf_config.sh" "$CRASHDIR/libs/"
+cp "$scripts/libs/ebpf_config.sh" "$scripts/libs/dns_hijack.sh" "$CRASHDIR/libs/"
 core_config="$CRASHDIR/yamls/config.yaml"
 redir_mod=Ebpf
 crashcore=meta
@@ -71,19 +71,60 @@ contains '      data-plane: cgroup' "$TMPDIR/listeners.yaml"
 contains "      cgroup-path: '/sys/fs/cgroup/host.slice'" "$TMPDIR/listeners.yaml"
 contains '      ipv6: false' "$TMPDIR/listeners.yaml"
 contains '      dns-mode: off' "$TMPDIR/listeners.yaml"
+(
+    firewall_area=3
+    ebpf_dns_profiles='172.17.0.0/16=fake-ip,off 172.17.2.0/24=real-ip,fake-ip'
+    for dns_redir in ON OFF LAN LOCAL; do
+        : >"$TMPDIR/listeners.yaml"
+        ebpf_write_listener || fail "DNS scope $dns_redir"
+        awk -v mode="$dns_redir" '
+            /    local:$/ { scope="local" }
+            /    shared:$/ { scope="shared" }
+            /      dns-mode:/ { actual[scope]=$2 }
+            END {
+                exit !(actual["local"]==(mode=="ON" || mode=="LOCAL" ? "respect_policy" : "off") &&
+                    actual["shared"]==(mode=="ON" || mode=="LAN" ? "respect_policy" : "off"))
+            }
+        ' "$TMPDIR/listeners.yaml" || fail "incorrect DNS scope $dns_redir"
+        case "$dns_redir" in
+            ON|LAN)
+                contains '      dns-ipv6: off' "$TMPDIR/listeners.yaml"
+                contains "        - source-cidr: ['172.17.0.0/16']" "$TMPDIR/listeners.yaml"
+                contains "        - source-cidr: ['172.17.2.0/24']" "$TMPDIR/listeners.yaml"
+                contains '          mode: real-ip' "$TMPDIR/listeners.yaml"
+                contains '          ipv6: fake-ip' "$TMPDIR/listeners.yaml"
+                ;;
+            *)
+                ! grep -q 'dns-source-policy:' "$TMPDIR/listeners.yaml" || fail "inactive shared policy emitted ($dns_redir)"
+                ;;
+        esac
+    done
+    dns_redir=LAN
+    test_core="$TMPDIR/version-test"
+    printf '#!/bin/sh\nprintf "Use tags: with_ebpf\\n"\n' >"$test_core"
+    chmod +x "$test_core"
+    assert_rejected ebpf_check_dns_policy_core "$test_core"
+    printf '#!/bin/sh\nprintf "Use tags: with_ebpf,ebpf_dns_policy\\n"\n' >"$test_core"
+    ebpf_check_dns_policy_core "$test_core" || fail 'policy-capable core rejected'
+    dns_redir=OFF
+    ebpf_check_dns_policy_core /nonexistent || fail 'OFF unnecessarily requires policy-capable core'
+)
+(ebpf_dns_profiles='172.17.0.0/33=real-ip,off'; assert_rejected ebpf_validate_config)
+(ebpf_dns_profiles='172.17.0.0/16=real-ip,on'; assert_rejected ebpf_validate_config)
+(ebpf_dns_ipv6=real-ip; assert_rejected ebpf_validate_config)
 for invalid in '' / /sys/fs/cgroup /sys//fs/cgroup/ ../bad '/sys/fs/cgroup/../bad' '/sys/fs/cgroup/host:bad'; do
-    (ebpf_local_plane=cgroup; ebpf_cgroup_path=$invalid; reject ebpf_validate_config)
+    (ebpf_local_plane=cgroup; ebpf_cgroup_path=$invalid; assert_rejected ebpf_validate_config)
 done
 for invalid in '' '  ' lo 'br-lan lo' 'br*' 'br0,eth0' '0123456789abcdef' 'x: y' '..'; do
-    (ebpf_interfaces=$invalid; reject ebpf_validate_config)
+    (ebpf_interfaces=$invalid; assert_rejected ebpf_validate_config)
 done
 for invalid in '' '  ' '10.0.0.0' '256.0.0.0/8' '10.01.0.0/8' '10.0.0.0/33' '10.0.0.0/-1' '10.0.0.0/8/9' '10.0.0.0/8 #x' 'fd00::/129' 'fd00:::1/64' 'fd00::1::2/64' 'fd00:abcd:0:0:0:0:0/64' '::ffff:999.1.1.1/128' 'fe80::1%eth0/64' '::/bogus'; do
-    (ebpf_source_cidrs=$invalid; reject ebpf_validate_config)
+    (ebpf_source_cidrs=$invalid; assert_rejected ebpf_validate_config)
 done
-(crashcore=clash; reject ebpf_validate_config)
-(disoverride=1; reject ebpf_validate_config)
-(firewall_area=5; reject ebpf_validate_config)
-(ebpf_local_plane=bogus; reject ebpf_validate_config)
+(crashcore=clash; assert_rejected ebpf_validate_config)
+(disoverride=1; assert_rejected ebpf_validate_config)
+(firewall_area=5; assert_rejected ebpf_validate_config)
+(ebpf_local_plane=bogus; assert_rejected ebpf_validate_config)
 
 # User and subscription listener sequences must become one list; do not edit sources.
 cat >"$core_config" <<'EOF'
@@ -137,20 +178,20 @@ done
 # Conflicting/ambiguous listeners and WAN-exposing overrides must fail before test.
 for line in 'tun: {enable: true}' 'allow-lan: true' 'bind-address: "*"' 'redir-port: 7892' 'external-controller: :9090' '"external-controller": 0.0.0.0:9090' 'external-controller-tls: :9443' 'log-level: error' 'dns: {listen: ":53"}' 'listeners: [{name: hidden, type: tun}]'; do
     printf '%s\n' "$line" >"$CRASHDIR/yamls/user.yaml"
-    reject ebpf_prepare_yaml
+    assert_rejected ebpf_prepare_yaml
 done
 for type in ebpf tun tproxy redir; do
     printf 'listeners:\n  - name: conflicting\n    type: %s\n' "$type" >"$CRASHDIR/yamls/user.yaml"
-    reject ebpf_prepare_yaml
+    assert_rejected ebpf_prepare_yaml
 done
 printf 'listeners:\n  - name: shellcrash-ebpf\n    type: socks\n' >"$CRASHDIR/yamls/user.yaml"
-reject ebpf_prepare_yaml
+assert_rejected ebpf_prepare_yaml
 printf 'dns:\n  enable: true\n  listen: 0.0.0.0:53\n' >"$CRASHDIR/yamls/user.yaml"
-reject ebpf_prepare_yaml
+assert_rejected ebpf_prepare_yaml
 printf 'tun:\n  enable: true\n' >"$CRASHDIR/yamls/user.yaml"
-reject ebpf_prepare_yaml
+assert_rejected ebpf_prepare_yaml
 printf 'listeners:\n  - name: one\n    type: socks\n    "type": ebpf\n' >"$CRASHDIR/yamls/user.yaml"
-reject ebpf_prepare_yaml
+assert_rejected ebpf_prepare_yaml
 printf 'dns:\n  enable: true\n  listen: 127.0.0.1:15353\n  nameserver: [223.5.5.5]\n' >"$CRASHDIR/yamls/user.yaml"
 modify_yaml || fail 'loopback custom DNS'
 contains '  listen: 127.0.0.1:15353' "$config"
@@ -158,7 +199,7 @@ contains '  listen: 127.0.0.1:15353' "$config"
 
 # A core rejection is fatal (not a successful fallback). Keep failed YAML for diagnosis.
 printf '#!/bin/sh\nexit 1\n' >"$TMPDIR/CrashCore"
-reject modify_yaml
+assert_rejected modify_yaml
 [ ! -e "$config" ] || fail 'fallback config exists after eBPF validation failure'
 contains '  - name: shellcrash-ebpf' "$TMPDIR/error.yaml"
 echo 'PASS: eBPF selection, validation, listener merge, safe overrides and fatal core rejection'

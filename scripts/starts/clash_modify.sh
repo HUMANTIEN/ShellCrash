@@ -292,11 +292,11 @@ validate_custom_clash_dns() {
     if [ "$redir_mod" = Ebpf ]; then
         ebpf_extract_yaml "$TMPDIR/dns.yaml" 1 >/dev/null || return 1
     fi
-    [ "$dns_redir" = OFF ] && return 0
+    . "$CRASHDIR"/libs/dns_hijack.sh || return 1
+    dns_hijack_active || return 0
     if [ "$redir_mod" = Ebpf ]; then
         required_port=
     elif { [ "$firewall_mod" = iptables ] || [ "$firewall_mod" = nftables ]; } &&
-        { [ "$firewall_area" = 1 ] || [ "$firewall_area" = 2 ] || [ "$firewall_area" = 3 ] || [ "$vm_redir" = ON ]; } &&
         [ "${dns_redir_port:-$dns_port}" = "$dns_port" ]; then
         required_port=$dns_port
     else
@@ -461,6 +461,7 @@ modify_yaml() {
     if [ "$redir_mod" = Ebpf ]; then
         . "$CRASHDIR"/libs/ebpf_config.sh || return 1
         ebpf_validate_config || return 1
+        ebpf_check_dns_policy_core "$TMPDIR/CrashCore" || return 1
         ebpf_prepare_yaml || return 1
     fi
     # A failed earlier attempt must not leak generated DNS or hosts into a custom one.

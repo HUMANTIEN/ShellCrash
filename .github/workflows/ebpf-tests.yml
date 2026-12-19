@@ -27,6 +27,8 @@ jobs:
         run: |
           sh tests/test_ebpf_config.sh
           sh tests/test_dns_config.sh
+          sh tests/test_dns_hijack.sh
+          sh tests/test_fw_nftables_ipv6.sh
           sh tests/test_ebpf_core.sh
           sh tests/test_ebpf_openwrt.sh
           sh tests/test_ebpf_runtime.sh

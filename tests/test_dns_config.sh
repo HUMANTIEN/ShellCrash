@@ -15,7 +15,7 @@ CRASHDIR="$test_dir/crash"
 TMPDIR="$CRASHDIR/tmp"
 BINDIR="$TMPDIR"
 mkdir -p "$CRASHDIR/yamls" "$CRASHDIR/jsons" "$CRASHDIR/libs" "$TMPDIR"
-cp "$scripts/libs/ebpf_config.sh" "$CRASHDIR/libs/"
+cp "$scripts/libs/ebpf_config.sh" "$scripts/libs/dns_hijack.sh" "$CRASHDIR/libs/"
 core_config="$CRASHDIR/yamls/config.yaml"
 redir_mod=Tproxy
 crashcore=meta

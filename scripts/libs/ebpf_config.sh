@@ -10,6 +10,18 @@ ebpf_validate_config() (
         1|2|3) ;;
         *) ebpf_config_error '仅支持共享、本机或混合代理范围'; exit 1 ;;
     esac
+    case "${ebpf_dns_ipv6:-}" in
+        ''|off|fake-ip) ;;
+        *) ebpf_config_error 'AAAA 策略必须为 off 或 fake-ip'; exit 1 ;;
+    esac
+    set -f
+    for policy in ${ebpf_dns_profiles:-}; do
+        case "${policy#*=}" in
+            real-ip,off|real-ip,fake-ip|fake-ip,off|fake-ip,fake-ip) ;;
+            *) ebpf_config_error "无效的 DNS 策略: $policy（格式 CIDR=real-ip|fake-ip,off|fake-ip）"; exit 1 ;;
+        esac
+        ebpf_validate_cidrs "${policy%%=*}" || exit 1
+    done
     case "${ebpf_local_plane:-tc}" in
         tc|cgroup) ;;
         *) ebpf_config_error '本机数据平面必须为 tc 或 cgroup'; exit 1 ;;
@@ -50,6 +62,10 @@ ebpf_validate_config() (
     set -- $ebpf_source_cidrs
     [ "$#" -gt 0 ] || { ebpf_config_error '必须指定下游源地址 CIDR'; exit 1; }
     # Validate disabled-IPv6 entries too: the core ignores disabled scopes.
+    ebpf_validate_cidrs "$@"
+)
+
+ebpf_validate_cidrs() {
     printf '%s\n' "$@" | awk '
         function v4(s, a,n,i) {
             n=split(s,a,"[.]"); if(n!=4) return 0
@@ -84,7 +100,7 @@ ebpf_validate_config() (
         }
         END { exit bad }
     ' >&2
-)
+}
 
 # Extract simple block listener sequences without rewriting the users actual
 # YAML. Complex listener/override forms are rejected rather than guessed at.
@@ -247,14 +263,46 @@ ebpf_prepare_yaml() {
     done
 }
 
+# Protect unmatched downstream clients by default when any profile is configured.
+ebpf_dns_ipv6_policy() {
+    if [ -n "${ebpf_dns_ipv6:-}" ]; then
+        printf '%s\n' "$ebpf_dns_ipv6"
+    elif [ "$1" = shared ] && [ -n "${ebpf_dns_profiles:-}" ]; then
+        printf '%s\n' off
+    fi
+}
+
+ebpf_check_dns_policy_core() {
+    . "$CRASHDIR/libs/dns_hijack.sh" || return 1
+    dns_hijack_active || return 0
+    [ -n "${ebpf_dns_ipv6:-}" ] || {
+        [ -n "${ebpf_dns_profiles:-}" ] && [ "$firewall_area" != 2 ] && dns_hijack_enabled shared
+    } || return 0
+    if ! "$1" -v 2>/dev/null | LC_ALL=C awk '
+        sub(/^Use tags:[[:blank:]]*/, "") {
+            n=split($0,tags,/[[:blank:],]+/)
+            for(i=1;i<=n;i++) if(tags[i]=="ebpf_dns_policy") found=1
+        }
+        END { exit !found }
+    '; then
+        echo 'eBPF: DNS 策略需要带 ebpf_dns_policy 的 Mihomo；请更新 CrashCore.ebpf' >&2
+        return 1
+    fi
+}
+
 # Append the generated listener body only. merger_yaml adds one heading.
 ebpf_write_listener() (
     ebpf_validate_config || exit 1
-    local_enabled=false shared_enabled=false ipv6_enabled=false dns_mode=respect_policy
+    . "$CRASHDIR/libs/dns_hijack.sh" || exit 1
+    local_enabled=false shared_enabled=false ipv6_enabled=false
+    local_dns_mode=off shared_dns_mode=off
     [ "$firewall_area" != 1 ] && local_enabled=true
     [ "$firewall_area" != 2 ] && shared_enabled=true
     [ "$ipv6_redir" = ON ] && ipv6_enabled=true
-    [ "$dns_redir" = OFF ] && dns_mode=off
+    dns_hijack_enabled local && local_dns_mode=respect_policy
+    dns_hijack_enabled shared && shared_dns_mode=respect_policy
+    local_dns_ipv6=$(ebpf_dns_ipv6_policy local)
+    shared_dns_ipv6=$(ebpf_dns_ipv6_policy shared)
     local_plane=${ebpf_local_plane:-tc}
     set -f
     {
@@ -264,10 +312,13 @@ ebpf_write_listener() (
     local:
       enable: $local_enabled
       data-plane: $local_plane
-      dns-mode: $dns_mode
+      dns-mode: $local_dns_mode
       ipv6: $ipv6_enabled
       bypass-private-address: true
 EOF
+        if [ -n "$local_dns_ipv6" ] && [ "$local_enabled" = true ] && [ "$local_dns_mode" != off ]; then
+            printf '      dns-ipv6: %s\n' "$local_dns_ipv6"
+        fi
         if [ "$local_enabled" = true ] && [ "$local_plane" = cgroup ]; then
             printf "      cgroup-path: '%s'\n" "$ebpf_cgroup_path"
         fi
@@ -275,7 +326,7 @@ EOF
     shared:
       enable: $shared_enabled
       data-plane: packet_rewrite
-      dns-mode: $dns_mode
+      dns-mode: $shared_dns_mode
       ipv6: $ipv6_enabled
       bypass-private-address: true
 EOF
@@ -284,6 +335,17 @@ EOF
             for iface in $ebpf_interfaces; do printf "        - '%s'\n" "$iface"; done
             printf '      include-source-cidr:\n'
             for cidr in $ebpf_source_cidrs; do printf "        - '%s'\n" "$cidr"; done
+            if [ "$shared_dns_mode" != off ] && [ -n "$shared_dns_ipv6" ]; then
+                printf '      dns-ipv6: %s\n' "$shared_dns_ipv6"
+                if [ -n "${ebpf_dns_profiles:-}" ]; then
+                    printf '      dns-source-policy:\n'
+                    for profile in $ebpf_dns_profiles; do
+                        policy=${profile#*=}
+                        printf "        - source-cidr: ['%s']\n          mode: %s\n          ipv6: %s\n" \
+                            "${profile%%=*}" "${policy%,*}" "${policy#*,}"
+                    done
+                fi
+            fi
         fi
     } >>"$TMPDIR/listeners.yaml"
 )

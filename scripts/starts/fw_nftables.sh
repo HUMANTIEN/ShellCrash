@@ -37,7 +37,7 @@ start_nft_route() { #nftables-route通用工具
     #添加新链
     nft add chain inet shellcrash $1 { type $3 hook $2 priority $4 \; }
     [ "$1" = 'prerouting_vm' ] && nft add rule inet shellcrash $1 ip saddr != {$HOST_IP} return #仅代理虚拟机流量
-    #过滤dns
+    #端口 53 仅由专用 DNS 链劫持，其余 DNS 流量直连
     nft add rule inet shellcrash $1 tcp dport 53 return
     nft add rule inet shellcrash $1 udp dport 53 return
     #防回环
@@ -169,9 +169,9 @@ start_nftables() { #nftables配置总入口
     #公网访问防火墙
     [ "$fw_wan" != OFF ] && [ "$systype" != 'container' ] && start_nft_wan
     #启动DNS劫持
-    [ "$dns_redir" != OFF ] && [ "$firewall_area" -le 3 ] && {
-        [ "$lan_proxy" = true ] && start_nft_dns prerouting prerouting #局域网dns转发
-        [ "$local_proxy" = true ] && start_nft_dns output output       #本机dns转发
+    [ "$firewall_area" -le 3 ] && {
+        [ "$lan_proxy" = true ] && dns_hijack_enabled shared && start_nft_dns prerouting prerouting #局域网dns转发
+        [ "$local_proxy" = true ] && dns_hijack_enabled local && start_nft_dns output output       #本机dns转发
     }
     #分模式设置流量劫持
     [ "$redir_mod" = "Redir" ] && {
@@ -209,8 +209,8 @@ start_nftables() { #nftables配置总入口
         [ "$lan_proxy" = true ] && start_nft_route prerouting prerouting filter -150
         [ "$local_proxy" = true ] && start_nft_route output output route -150
     }
-    [ "$vm_redir" = "ON" ] && [ -n "$$vm_ipv4" ] && {
-        [ "$dns_redir" != OFF ] && start_nft_dns prerouting_vm prerouting
+    [ "$vm_redir" = "ON" ] && [ -n "$vm_ipv4" ] && {
+        dns_hijack_enabled shared && start_nft_dns prerouting_vm prerouting
         JUMP="meta l4proto tcp redirect to $redir_port" #跳转劫持的具体命令
         start_nft_route prerouting_vm prerouting nat -100
     }

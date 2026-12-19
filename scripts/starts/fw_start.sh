@@ -19,6 +19,7 @@ rm -f "$TMPDIR"/ebpf-started
 [ -z "$redir_mod" ] && [ "$USER" = "root" -o "$USER" = "admin" ] && redir_mod='Redir'
 [ -z "$dns_mod" ] && dns_mod='redir_host'
 [ -z "$redir_mod" ] && firewall_area='4'
+. "$CRASHDIR"/libs/dns_hijack.sh
 
 #设置策略路由
 [ "$firewall_area" != 4 ] && {
@@ -58,12 +59,13 @@ rm -f "$TMPDIR"/ebpf-started
 [ "$firewall_mod" = 'nftables' -a "$ipv6_redir" = "ON" ] &&
     /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh start
 #修复部分虚拟机dns查询失败的问题
-[ "$dns_redir" != OFF ] && [ "$dns_mod" != custom ] && [ "$firewall_area" = 2 -o "$firewall_area" = 3 ] && [ -z "$(grep '127.0.0.1' /etc/resolv.conf 2>/dev/null)" ] && [ "$systype" != 'container' ] && {
+dns_hijack_enabled local && [ "$dns_mod" != custom ] && [ "$local_proxy" = true ] && [ -z "$(grep '127.0.0.1' /etc/resolv.conf 2>/dev/null)" ] && [ "$systype" != 'container' ] && {
     line=$(grep -n 'nameserver' /etc/resolv.conf | awk -F: 'FNR==1{print $1}')
     sed -i "$line i\nameserver 127.0.0.1 #shellcrash-dns-repair" /etc/resolv.conf >/dev/null 2>&1
 }
-#移除openwrt-dnsmasq的DNS重定向
-[ "$dns_redir" != OFF ] && [ "$(uci get dhcp.@dnsmasq[0].dns_redirect 2>/dev/null)" = 1 ] && {
+#移除openwrt-dnsmasq的DNS重定向：保留 ON 的旧行为，LOCAL 不修改局域网 DNS。
+{ [ "${dns_redir:-ON}" = ON ] || { [ "$dns_redir" = LAN ] && dns_hijack_active; }; } &&
+    [ "$(uci get dhcp.@dnsmasq[0].dns_redirect 2>/dev/null)" = 1 ] && {
         uci del dhcp.@dnsmasq[0].dns_redirect
         uci commit dhcp.@dnsmasq[0]
 }

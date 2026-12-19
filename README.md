@@ -94,8 +94,22 @@ Copy the file to the actual ShellCrash installation directory (`$CRASHDIR/CrashC
 
 Under **Settings → DNS settings**, select `b) Use DNS from configuration (disable DNS override)` and restart. ShellCrash preserves the configuration's DNS settings instead of generating its MIX, Route or Redir DNS settings. Select a previous DNS mode to restore automatic generation.
 
-Disabling DNS override is not the same as disabling traffic DNS hijacking. Use `c) Traffic DNS hijacking` to toggle port 53 hijacking separately. With traditional firewall routing, ensure the DNS redirect port (menu `7`) points to a working DNS service. eBPF uses the core's internal DNS resolver (no DNS listen port required), and custom DNS listeners must not expose DNS to the LAN or WAN. If DNS is disabled in the configuration and there is no external DNS service, turn off DNS hijacking. For custom Fake-IP ranges, adjust legacy common-port limits and CN IP bypass if they interfere with traffic interception.
+Disabling DNS override is not the same as disabling traffic DNS hijacking. Use `c) Traffic DNS hijacking` to select both scopes, off, downstream only, or local only. This does not change which ordinary traffic is proxied. With traditional firewall routing, ensure the DNS redirect port (menu `7`) points to a working DNS service. eBPF uses the core's internal DNS resolver (no DNS listen port required), and custom DNS listeners must not expose DNS to the LAN or WAN. If DNS is disabled in the configuration and there is no external DNS service, turn off DNS hijacking. For custom Fake-IP ranges, adjust legacy common-port limits and CN IP bypass if they interfere with traffic interception.
 
+
+### Per-subnet eBPF DNS and AAAA protection
+
+In **Settings → Routing mode → eBPF**, option `8` accepts space-separated `CIDR=A-policy,AAAA-policy` entries, for example:
+
+```text
+172.17.0.0/16=fake-ip,off 172.17.2.0/24=real-ip,fake-ip
+```
+
+The `/16` receives synthetic A and no AAAA; the more specific `/24` receives real A and may receive synthetic AAAA. Profiles only affect DNS already intercepted on selected downstream interfaces and source networks. Option `9` sets the default AAAA policy for intercepted queries. With source profiles but no explicit default, unmatched downstream queries receive no AAAA.
+
+Protected `fake-ip` AAAA requires upstream A and AAAA answers, DNS IPv6 and a `fake-ip-range6` pool, an active IPv6 eBPF data path, and a usable kernel IPv6 egress route. Otherwise it returns no AAAA, never a real IPv6 address. A kernel route does not establish Internet reachability. Protected answers also suppress HTTPS/SVCB address hints; the policy does not cover bypassed DNS, DoH/DoT, or direct IPv6 connections.
+
+The feature requires `CrashCore.ebpf -v` to advertise `ebpf_dns_policy`. Older cores remain compatible with existing modes; build a supporting core from the [Mihomo fork](https://github.com/HUMANTIEN/mihomo/tree/Alpha) and install it as `$CRASHDIR/CrashCore.ebpf` to use the new profiles.
 
 ## :computer: Device Support
 
