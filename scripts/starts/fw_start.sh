@@ -5,19 +5,19 @@
 [ -f "$CRASHDIR"/starts/fw_ipv6_watch.sh ] && /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh stop
 # eBPF 的透明代理与路由由 mihomo 管理，禁止叠加旧防火墙劫持。
 if [ "$redir_mod" = Ebpf ]; then
-    . "$CRASHDIR/libs/ebpf_controller_firewall.sh" || exit 1
-    ebpf_controller_firewall_allow || exit 1
     touch "$TMPDIR"/ebpf-started
     if [ -n "${ebpf_controller_host:-}" ]; then
-        umask 077
-        printf '%s:%s\n' "$ebpf_controller_host" "$db_port" >"$TMPDIR/ebpf-controller"
-        printf '%s\n' "$secret" >"$TMPDIR/ebpf-controller.secret"
+        (
+            umask 077
+            printf '%s:%s\n' "$ebpf_controller_host" "$db_port" >"$TMPDIR/ebpf-controller" &&
+                printf '%s\n' "$secret" >"$TMPDIR/ebpf-controller.secret"
+        ) || exit 1
     else
         rm -f "$TMPDIR/ebpf-controller" "$TMPDIR/ebpf-controller.secret"
     fi
     return 0 2>/dev/null || exit 0
 fi
-rm -f "$TMPDIR/ebpf-started" "$TMPDIR/ebpf-controller"
+rm -f "$TMPDIR/ebpf-started" "$TMPDIR/ebpf-controller" "$TMPDIR/ebpf-controller.secret"
 #获取局域网host地址
 . "$CRASHDIR"/starts/fw_getlanip.sh && getlanip
 #缺省值

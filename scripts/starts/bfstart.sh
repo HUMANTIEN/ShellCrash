@@ -159,6 +159,19 @@ else
         ln -sf "$core_config" "$TMPDIR"/config.yaml
     fi
 fi
+# The LAN API must not listen until its source guard is in place. Use the
+# resolved LAN profile from this pre-start process, including auto detection.
+if [ "$redir_mod" = Ebpf ]; then
+    touch "$TMPDIR/ebpf-started" || exit 1
+    if [ -n "${ebpf_controller_host:-}" ]; then
+        . "$CRASHDIR/libs/ebpf_controller_firewall.sh" || exit 1
+        touch "$TMPDIR/ebpf-controller-firewall" || exit 1
+        if ! ebpf_controller_firewall_allow; then
+            logger 'eBPF: 无法限制局域网面板的访问范围。请检查防火墙、IPv4 代理网段（不能为 /0）或关闭局域网面板。' 31
+            exit 1
+        fi
+    fi
+fi
 #检查下载cnip绕过相关文件
 [ "$redir_mod" != Ebpf ] && [ "$cn_ip_route" = "ON" ] && [ "$dns_mod" != "fake-ip" ] && {
     [ "$firewall_mod" = nftables ] || ckcmd ipset && {

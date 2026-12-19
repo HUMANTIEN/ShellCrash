@@ -1,5 +1,5 @@
 # Keep the management endpoint separate from proxy and DNS listeners.
-ebpf_controller_lan_host() {
+ebpf_controller_lan_interface() {
     case "$1" in
         10.*|172.*|192.168.*) ;;
         *) return 1 ;;
@@ -12,10 +12,18 @@ ebpf_controller_lan_host() {
             if (addr[1] != want) next
             split(addr[1], octet, ".")
             if (octet[1] == 10 || (octet[1] == 172 && octet[2] >= 16 && octet[2] <= 31) ||
-                (octet[1] == 192 && octet[2] == 168)) found = 1
+                (octet[1] == 192 && octet[2] == 168)) {
+                sub(/@.*/, "", $2)
+                if (iface != "" && iface != $2) ambiguous=1
+                iface=$2
+            }
         }
-        END { exit !found }
+        END { if (iface == "" || ambiguous) exit 1; print iface }
     '
+}
+
+ebpf_controller_lan_host() {
+    ebpf_controller_lan_interface "$1" >/dev/null
 }
 
 ebpf_controller_secret_valid() {

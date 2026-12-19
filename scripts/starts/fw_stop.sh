@@ -10,8 +10,11 @@
 # 上次实际启动的是 Ebpf：不清空传统策略路由表或系统防火墙。
 # 保留标记到传统模式下一次 fw_start，便于切换/重启时判断。
 if [ -f "$TMPDIR"/ebpf-started ]; then
-    . "$CRASHDIR/libs/ebpf_controller_firewall.sh" 2>/dev/null || :
-    ebpf_controller_firewall_cleanup || :
+    if [ -f "$TMPDIR/ebpf-controller-firewall" ] || [ -s "$TMPDIR/ebpf-controller" ]; then
+        . "$CRASHDIR/libs/ebpf_controller_firewall.sh" || exit 1
+        ebpf_controller_firewall_cleanup || exit 1
+        rm -f "$TMPDIR/ebpf-controller-firewall"
+    fi
     rm -f "$TMPDIR/ebpf-controller" "$TMPDIR/ebpf-controller.secret"
     exit 0
 fi

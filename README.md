@@ -73,6 +73,8 @@ No legacy transparent iptables/nftables, MAC/port filters, CN IP kernel bypass o
 
 Stop the service or select another routing mode and restart to return to the ordinary core and firewall path. Mihomo cleans up its eBPF attachments, routes and temporary shared-interface ARP announcement settings.
 
+When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or iptables and opens only the dashboard TCP port to the configured IPv4 proxy source networks before starting the core. Other interfaces and source addresses are not granted access. LAN binding fails closed without an explicit IPv4 source range, with `/0`, or if the rules cannot be installed. In local-only proxy mode, save an explicit source range before enabling the LAN dashboard. If a system firewall reload removes the allow rules, restart ShellCrash to restore them.
+
 **Side router:** Point LAN clients' gateway and DNS at the side router's LAN address (DNS port 53, not the core's private port 1053). Select shared or hybrid mode with the actual ingress interfaces and source CIDRs. With downstream DNS hijacking enabled, TCP/UDP port 53 queries to the router itself enter the core's DNS policy. Unselected clients retain the system's ordinary DNS service.
 
 **Manual core installation (optional):** For an offline device, a pre-downloaded core, or a custom build, download and verify the appropriate Linux asset:

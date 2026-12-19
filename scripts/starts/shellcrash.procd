@@ -35,7 +35,6 @@ start_service() {
 		fi
 	fi
 }
-stop_service() {
-	procd_close_instance
+service_stopped() {
 	"$CRASHDIR"/starts/fw_stop.sh
 }
