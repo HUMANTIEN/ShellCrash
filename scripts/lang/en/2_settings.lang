@@ -110,6 +110,7 @@ ADV_DNS_PORT="Change DNS Listening Port"
 ADV_PANEL_PORT="Change Web Panel Port"
 ADV_PANEL_PASS="Set Web Panel Password"
 ADV_PANEL_PASS_INPUT="Enter web panel password (enter 0 to remove)"
+ADV_PANEL_PASS_LAN_REQUIRED="LAN dashboard access is configured. Use at least 16 characters: letters, digits, underscores or hyphens. To remove the secret, first disable LAN dashboard access in Access and control (7) → eBPF LAN dashboard and API (8)."
 ADV_HOST="Custom Local Host Address"
 ADV_TABLE="Custom Routing Table"
 # Advanced auth

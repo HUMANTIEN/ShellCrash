@@ -97,8 +97,12 @@ set_ebpf_controller() {
                 msg_alert "$GW_EBPF_CONTROLLER_INVALID"
                 return 1
             fi
-            if ! ebpf_controller_secret_valid "${secret:-}"; then
+            if [ -z "$secret" ]; then
                 msg_alert "$GW_EBPF_CONTROLLER_SECRET_REQUIRED"
+                return 1
+            fi
+            if ! ebpf_controller_secret_valid "$secret"; then
+                msg_alert "$GW_EBPF_CONTROLLER_SECRET_INVALID"
                 return 1
             fi
             ;;

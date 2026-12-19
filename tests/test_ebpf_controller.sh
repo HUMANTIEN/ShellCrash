@@ -129,7 +129,7 @@ done
     msg_alert() { printf '%s\n' "$@"; }
     . "$root/scripts/menus/7_gateway.sh"
     gen_random() { : >"$work/random-called"; return 1; }
-    for existing in '' short; do
+    for existing in '' short 'existing.secret-0123456789'; do
         printf 'ebpf_controller_host=\ndns_nameserver=1.1.1.1\n' >"$cfg"
         [ -z "$existing" ] || printf 'secret=%s\n' "$existing" >>"$cfg"
         cp "$cfg" "$work/config-before"
@@ -141,7 +141,12 @@ EOF_ADDRESS
             exit 1
         fi
         cmp "$work/config-before" "$cfg"
-        grep -Fq '功能设置 (2) → 端口设置 (6) → 设置面板访问密码 (6)' "$work/menu"
+        if [ -z "$existing" ]; then
+            grep -Fq '尚未设置面板访问密码' "$work/menu"
+        else
+            grep -Fq '已读取面板访问密码，但它不符合 LAN API 要求' "$work/menu"
+            if grep -Fq "$existing" "$work/menu"; then exit 1; fi
+        fi
     done
     printf 'secret=test_secret_0123456789\ndns_nameserver=1.1.1.1\n' >"$cfg"
     set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
@@ -157,5 +162,35 @@ EOF_LOOPBACK
     grep -qx 'ebpf_controller_host=' "$cfg"
     grep -qx 'secret=' "$cfg"
     [ ! -e "$work/random-called" ]
+
+    CFG_PATH=$cfg
+    . "$root/scripts/menus/2_settings.sh"
+    line_break() { :; }
+    common_success() { :; }
+    common_failed() { exit 1; }
+    printf 'secret=test_secret_0123456789\nebpf_controller_host=192.168.50.1\n' >"$cfg"
+    cp "$cfg" "$work/config-before"
+    set_adv_config >"$work/menu" <<'EOF_ADV'
+6
+short
+6
+0
+0
+EOF_ADV
+    cmp "$work/config-before" "$cfg"
+    grep -Fq '局域网面板已配置' "$work/menu"
+    set_adv_config >"$work/menu" <<'EOF_ADV'
+6
+another_valid_secret_123
+0
+EOF_ADV
+    ( . "$cfg"; [ "$secret" = another_valid_secret_123 ] )
+    setconfig ebpf_controller_host ''
+    set_adv_config >"$work/menu" <<'EOF_ADV'
+6
+plain'$word with spaces
+0
+EOF_ADV
+    ( . "$cfg"; [ "$secret" = "plain'\$word with spaces" ] )
 )
 printf 'eBPF controller LAN binding and firewall tests passed\n'

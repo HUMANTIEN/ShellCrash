@@ -468,9 +468,9 @@ inputport() {
 
 # 端口设置
 set_adv_config() {
+    local next_secret
     while true; do
         . "$CFG_PATH" >/dev/null
-        [ -z "$secret" ] && secret="$COMMON_UNSET"
         [ -z "$table" ] && table=100
         [ -z "$authentication" ] && auth="$COMMON_UNSET" || auth="******"
         comp_box "1) $ADV_HTTP_PORT：\t\033[36m$mix_port\033[0m" \
@@ -478,7 +478,7 @@ set_adv_config() {
             "3) $ADV_REDIR_PORT：\t\033[36m$redir_port,$((redir_port + 1))\033[0m" \
             "4) $ADV_DNS_PORT：\t\t\033[36m$dns_port\033[0m" \
             "5) $ADV_PANEL_PORT：\t\t\033[36m$db_port\033[0m" \
-            "6) $ADV_PANEL_PASS：\t\t\033[36m$secret\033[0m" \
+            "6) $ADV_PANEL_PASS：\t\t\033[36m${secret:-$COMMON_UNSET}\033[0m" \
             "8) $ADV_HOST：\t\033[36m$host\033[0m" \
             "9) $ADV_TABLE：\t\t\033[36m$table,$((table + 1))\033[0m" \
             "" \
@@ -549,14 +549,21 @@ set_adv_config() {
             ;;
         6)
             line_break
-            read -r -p "$ADV_PANEL_PASS_INPUT> " secret
-            if [ -n "$secret" ]; then
-                [ "$secret" = "0" ] && secret=""
-                if setconfig secret "$secret"; then
-                    common_success
-                else
-                    common_failed
+            IFS= read -r -p "$ADV_PANEL_PASS_INPUT> " next_secret || return 0
+            [ -n "$next_secret" ] || continue
+            [ "$next_secret" != 0 ] || next_secret=''
+            if [ "$redir_mod" = Ebpf ] && [ -n "${ebpf_controller_host:-}" ]; then
+                . "$CRASHDIR/libs/controller.sh" || return 1
+                if ! ebpf_controller_secret_valid "$next_secret"; then
+                    msg_alert "$ADV_PANEL_PASS_LAN_REQUIRED"
+                    continue
                 fi
+            fi
+            if setconfig secret "'$(printf '%s' "$next_secret" | sed "s/'/'\\\\''/g")'"; then
+                secret=$next_secret
+                common_success
+            else
+                common_failed
             fi
             ;;
         8)
