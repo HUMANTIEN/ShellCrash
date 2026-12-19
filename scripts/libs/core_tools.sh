@@ -102,7 +102,7 @@ core_webget(){
             *.gz)     zip_type="gz" ;;
             *.upx)    zip_type="upx" ;;
         esac
-        [ -n "$zip_type" ] && webget "$TMPDIR/Coretmp.$zip_type" "$custcorelink"
+        [ -n "$zip_type" ] && github_accel_webget "$TMPDIR/Coretmp.$zip_type" "$custcorelink"
     fi
     #校验内核
     if [ "$?" = 0 ];then

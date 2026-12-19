@@ -18,7 +18,7 @@ error_down() {
 # 更新/卸载功能菜单
 upgrade() {
     while true; do
-        if [ -z "$version_new" ]; then
+        if [ -z "$version_new" ] && [ "${checkupdate:-}" != false ]; then
             checkupdate
         fi
         [ -z "$core_v" ] && core_v=$crashcore
@@ -111,24 +111,26 @@ checkupdate() {
     line_break
     separator_line "="
     content_line "\033[32m$UPG_CHECKING\033[0m"
-    get_bin "$TMPDIR"/version_new version echooff
-    [ "$?" = "0" ] && {
-        version_new=$(cat "$TMPDIR"/version_new)
-        get_bin "$TMPDIR"/version_new bin/version echooff
-        content_line "\033[32m$UPG_CHECK_OK\033[0m"
-        separator_line "="
-    }
-    if [ "$?" = "0" ]; then
-        . "$TMPDIR"/version_new 2>/dev/null
-    else
+    while ! get_bin "$TMPDIR/version_new" version echooff; do
         content_line "\033[31m$UPG_CHECK_FAIL\033[0m"
         separator_line "="
         setserver
-        if [ "$checkupdate" != false ]; then
-            checkupdate
-        fi
+        [ "${checkupdate:-}" = false ] && return 1
+    done
+    IFS= read -r version_new <"$TMPDIR/version_new"
+    case "$version_new" in
+        ''|*[!A-Za-z0-9._+-]*) version_new=''; checkupdate=false ;;
+    esac
+    if get_bin "$TMPDIR/version_new" bin/version echooff; then
+        bin_version_load "$TMPDIR/version_new"
     fi
-    rm -rf "$TMPDIR"/version_new
+    if [ -n "$version_new" ]; then
+        content_line "\033[32m$UPG_CHECK_OK\033[0m"
+    else
+        content_line "\033[31m$UPG_CHECK_FAIL\033[0m"
+    fi
+    separator_line "="
+    rm -f "$TMPDIR/version_new"
 }
 
 # 更新脚本
@@ -332,7 +334,7 @@ checkcustcore() {
     line_break
     separator_line "="
     content_line "\033[32m$UPG_CORE_GET_LINK_TITLE\033[0m"
-    webget "$TMPDIR"/github_api https://api.github.com/repos/"${project}"/releases/"${api_url}"
+    github_accel_webget "$TMPDIR"/github_api https://api.github.com/repos/"${project}"/releases/"${api_url}"
     if [ "$?" = 0 ]; then
         release_tag=$(cat "$TMPDIR"/github_api | grep '"tag_name":' | awk -F '"' '{print $4}')
         release_date=$(cat "$TMPDIR"/github_api | grep '"published_at":' | awk -F '"' '{print $4}')
@@ -633,7 +635,7 @@ getcustgeo() {
     line_break
     separator_line "="
     content_line "$UPG_GEO_LINKING"
-    webget "$TMPDIR"/"$geoname" "$custgeolink"
+    github_accel_webget "$TMPDIR"/"$geoname" "$custgeolink"
     if [ "$?" = "1" ]; then
         content_line "\033[31m$UPG_DOWNLOAD_FAIL\033[0m"
         error_down
@@ -654,7 +656,7 @@ checkcustgeo() {
         [ "$api_tag" = "latest" ] && api_url=latest || api_url="tags/$api_tag"
         [ ! -s "$TMPDIR"/geo.list ] && {
             comp_box "\033[32m$UPG_GEO_FIND_TITLE\033[0m"
-            webget "$TMPDIR"/github_api https://api.github.com/repos/${project}/releases/${api_url}
+            github_accel_webget "$TMPDIR"/github_api "https://api.github.com/repos/$project/releases/$api_url"
             release_tag=$(cat "$TMPDIR"/github_api | grep '"tag_name":' | awk -F '"' '{print $4}')
             cat "$TMPDIR"/github_api | grep "browser_download_url" | grep -oE 'releases/download.*' | grep -oiE 'geosite.*\.dat"$|country.*\.mmdb"$|.*.mrs|.*.srs' | sed 's|.*/||' | sed 's/"//' >"$TMPDIR"/geo.list
             rm -rf "$TMPDIR"/github_api
@@ -1117,7 +1119,46 @@ saveserver() {
     setconfig url_id "$url_id"
     setconfig release_type "$release_type"
     version_new=''
+    checkupdate=''
     msg_alert -t 0 "\033[32m$UPG_SOURCE_SWITCH_OK\033[0m"
+}
+
+set_github_accel() {
+    local next_accel accel_choice
+    while true; do
+        top_box "\033[1;36m$UPG_ACCEL_TITLE\033[0m" \
+            "$UPG_ACCEL_CURRENT${github_accel:-$UPG_ACCEL_DIRECT}"
+        separator_line "-"
+        content_line "$UPG_ACCEL_TRUST"
+        btm_box "1) $UPG_ACCEL_DIRECT" "2) https://gh-proxy.com" \
+            "3) $UPG_ACCEL_CUSTOM" "0) $COMMON_BACK"
+        read -r -p "$COMMON_INPUT> " accel_choice || return 1
+        case "$accel_choice" in
+            ''|0) return 1 ;;
+            1) next_accel='' ;;
+            2) next_accel=https://gh-proxy.com ;;
+            3)
+                comp_box "$UPG_ACCEL_EXAMPLE"
+                IFS= read -r -p "$UPG_ACCEL_INPUT" next_accel || return 1
+                case "$next_accel" in ''|0) continue ;; esac
+                if ! github_accel_valid "$next_accel"; then
+                    msg_alert "\033[31m$UPG_ACCEL_INVALID\033[0m"
+                    continue
+                fi
+                next_accel=${next_accel%/}
+                ;;
+            *) errornum; continue ;;
+        esac
+        if [ -n "$next_accel" ] && ! command -v curl >/dev/null; then
+            msg_alert "$UPG_ACCEL_CURL"
+        fi
+        setconfig github_accel "'$next_accel'" || return 1
+        github_accel=$next_accel
+        version_new=''
+        checkupdate=''
+        common_success
+        return 0
+    done
 }
 
 # 安装源
@@ -1125,20 +1166,19 @@ setserver() {
     while true; do
         line_break
         LISTFILE="$CRASHDIR"/configs/servers_"$i18n".list
-        [ -z "$release_type" ] && release_name=$UPG_SOURCE_UNSET
+        [ -z "$release_type" ] && release_name=$UPG_SOURCE_DEV_TEXT
         [ -n "$release_type" ] && release_name="$release_type$UPG_SOURCE_ROLLBACK_TAG"
         [ "$release_type" = stable ] && release_name=$UPG_SOURCE_STABLE_TEXT
         [ "$release_type" = master ] && release_name=$UPG_SOURCE_MASTER_TEXT
         [ "$release_type" = dev ] && release_name=$UPG_SOURCE_DEV_TEXT
-        [ -n "$url_id" ] && url_name=$(grep "$url_id" "$LISTFILE" 2>/dev/null | awk '{print $2}') || url_name="$update_url"
+        [ -n "$url_id" ] && url_name=$(awk -v id="$url_id" '$1==id {print $2; exit}' "$LISTFILE") || url_name="$update_url"
+        top_box "\033[1;36m$UPG_SOURCE_TITLE\033[0m" \
+            "$UPG_SOURCE_CUR_VER$release_name" \
+            "$UPG_SOURCE_CUR_URL${url_name:-$UPG_SOURCE_FORK_DEFAULT}" \
+            "$UPG_ACCEL_CURRENT${github_accel:-$UPG_ACCEL_DIRECT}"
+        separator_line "-"
 
-        comp_box "\033[30;47m$UPG_SOURCE_TITLE\033[0m" \
-            "" \
-            "$UPG_SOURCE_CUR_VER\033[4;33m$release_name\033[0m" \
-            "$UPG_SOURCE_CUR_URL\n\033[4;32m$url_name\033[0m"
-
-        grep -E "^1|^2" "$LISTFILE" |
-            awk '{print NR") "$2}' |
+        awk '$1 ~ /^[12][0-9][0-9]$/ {print ++i ") " $2}' "$LISTFILE" |
             while IFS= read -r line; do
                 content_line "$line"
             done
@@ -1150,6 +1190,7 @@ setserver() {
             "" \
             "$UPG_SOURCE_CUSTOM" \
             "$UPG_SOURCE_ROLLBACK" \
+            "$UPG_ACCEL_MENU" \
             "" \
             "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT> " num
@@ -1158,23 +1199,27 @@ setserver() {
             checkupdate=false
             break
             ;;
-        [1-99])
-            url_id_new=$(grep -E "^1|$release_name" "$LISTFILE" | sed -n "$num"p | awk '{print $1}')
+        [1-9]|[1-9][0-9])
+            url_id_new=$(awk -v n="$num" '$1 ~ /^[12][0-9][0-9]$/ && ++i == n {print $1; exit}' "$LISTFILE")
             if [ -z "$url_id_new" ]; then
                 errornum
                 continue
             elif [ "$url_id_new" -ge 200 ]; then
-                update_url=$(grep -E "^1|$release_name" "$LISTFILE" | sed -n "$num"p | awk '{print $3}')
+                update_url=$(awk -v id="$url_id_new" '$1==id {print $3; exit}' "$LISTFILE")
                 url_id=''
                 saveserver
                 break
             else
+                # Older fork installations stored just the URL, sometimes with
+                # a stale upstream channel. Preserve the fork when changing CDN.
+                case "$update_url" in
+                    https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev|https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev/) release_type=dev ;;
+                esac
                 url_id=$url_id_new
                 update_url=''
                 saveserver
                 break
             fi
-            unset url_id_new
             ;;
         a)
             release_type=stable
@@ -1214,24 +1259,33 @@ setserver() {
             ;;
         d)
             comp_box "\033[36m$UPG_SOURCE_CUSTOM_HINT\033[0m" \
-                "$UPG_CUSTOM_CORE_LINK_HINT3"
-            read -r -p "$UPG_SOURCE_CUSTOM_INPUT" update_url
-            if [ "$update_url" = 0 ]; then
-                continue
-            elif [ ! -z "$update_url" ]; then
-                url_id=''
-                release_type=''
-                saveserver
-            fi
+                "$UPG_SOURCE_CUSTOM_HINT2"
+            IFS= read -r -p "$UPG_SOURCE_CUSTOM_INPUT" source_input || return 1
+            case "$source_input" in ''|0) continue ;; esac
+            case "$source_input" in
+                *"'"*) msg_alert "$UPG_SOURCE_INVALID"; continue ;;
+            esac
+            update_url=${source_input%/}
+            url_id=''
+            release_type=''
+            saveserver
+            break
+            ;;
+        f)
+            if set_github_accel; then break; fi
             ;;
         e)
             if [ -n "$url_id" ] && [ "$url_id" -lt 200 ]; then
                 line_break
                 separator_line "="
                 content_line "\033[32m$UPG_SOURCE_VER_GETTING\033[0m"
-                . "$CRASHDIR"/libs/web_get_lite.sh
-                list=$(web_get_lite https://api.github.com/repos/juewuy/ShellCrash/tags | grep -E '"name": "[0-9]' | cut -d '"' -f4)
-                if [ "$?" = "0" ]; then
+                if github_accel_webget "$TMPDIR/tags" https://api.github.com/repos/juewuy/ShellCrash/tags echooff; then
+                    list=$(grep -E '"name": "[0-9]' "$TMPDIR/tags" | cut -d '"' -f4)
+                    rm -f "$TMPDIR/tags"
+                    if [ -z "$list" ]; then
+                        msg_alert "$UPG_SOURCE_ROLLBACK_FAIL"
+                        continue
+                    fi
                     content_line "\033[32m$UPG_SOURCE_VER_OK\033[0m"
                     separator_line "="
 
@@ -1258,7 +1312,6 @@ setserver() {
                     sleep 1
                     continue
                 fi
-                rm -rf "$TMPDIR"/tags
             else
                 msg_alert "\033[31m$UPG_SOURCE_ROLLBACK_NOTSUP\033[0m" \
                     "\033[31m$UPG_SOURCE_ROLLBACK_HINT\033[0m"

@@ -30,6 +30,8 @@ jobs:
           sh tests/test_dns_hijack.sh
           sh tests/test_fw_nftables_ipv6.sh
           sh tests/test_ebpf_core.sh
+          sh tests/test_github_accel.sh
+          sh tests/test_ebpf_lan.sh
           sh tests/test_ebpf_openwrt.sh
           sh tests/test_ebpf_linux_dependencies.sh
           sh tests/test_ebpf_runtime.sh

@@ -19,7 +19,12 @@ MENU_YES="是"
 MENU_NO="否"
 
 # ===== 欢迎与状态 =====
-MENU_WELCOME="欢迎使用ShellCrash！"
+MENU_WELCOME="ShellCrash"
+MENU_SECTION_SERVICE="服务操作"
+MENU_SECTION_CONFIG="配置管理"
+MENU_SECTION_TOOLS="工具与支持"
+MENU_CREDIT_ORIGINAL="原作者：Juewuy"
+MENU_CREDIT_FORK="分支贡献者：Humeism"
 
 MENU_RUN_ON="正在运行"
 MENU_RUN_SET="已设置"

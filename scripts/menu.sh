@@ -2,8 +2,7 @@
 # Copyright (C) Juewuy
 
 CRASHDIR=$(
-    cd $(dirname $0)
-    pwd
+    cd "$(dirname "$0")" && pwd
 )
 
 CFG_PATH="$CRASHDIR"/configs/ShellCrash.cfg
@@ -127,7 +126,7 @@ ckstatus() {
         # 检测系统端口占用
         checkport
     fi
-    corename=$(echo $crashcore | sed 's/singboxr/SingBoxR/' | sed 's/singbox/SingBox/' | sed 's/clash/Clash/' | sed 's/meta/Mihomo/')
+    corename=$(printf '%s\n' "$crashcore" | sed 's/singboxr/SingBoxR/; s/singbox/SingBox/; s/clash/Clash/; s/meta/Mihomo/')
     # [ "$firewall_area" = 5 ] && corename='转发'
     [ -f "$TMPDIR"/debug.log -o -f "$CRASHDIR"/debug.log -a -n "$PID" ] && auto="\033[33m$MENU_AUTOSTART_DEBUG\033[0m"
 
@@ -192,32 +191,42 @@ ckstatus() {
         read -p "$COMMON_INPUT> " res
         [ "$res" = 1 ] && unset disoverride && setconfig disoverride
     }
-
-    top_box "\033[30;43m$MENU_WELCOME\033[0m\t\t  Ver: $versionsh_l" \
-        "$MENU_TG_CHANNEL\033[36;4mhttps://t.me/ShellClash\033[0m"
-    separator_line "-"
-    content_line "$corename$run\t  $auto"
-    if [ -n "$PID" ]; then
-        content_line "$MENU_MEM_USED\033[44m$VmRSS\033[0m\t  $MENU_RUNNING_TIME\033[46;30m$day\033[44;37m$time\033[0m"
-    fi
-    separator_line "="
 }
 
 main_menu() {
     while true; do
         ckstatus
 
-        btm_box "1) \033[32m$MENU_MAIN_1\033[0m" \
-            "2) \033[36m$MENU_MAIN_2\033[0m" \
-            "3) \033[31m$MENU_MAIN_3\033[0m" \
-            "4) \033[33m$MENU_MAIN_4\033[0m" \
-            "5) \033[32m$MENU_MAIN_5\033[0m" \
-            "6) \033[36m$MENU_MAIN_6\033[0m" \
-            "7) \033[33m$MENU_MAIN_7\033[0m" \
-            "8) $MENU_MAIN_8" \
-            "9) \033[32m$MENU_MAIN_9\033[0m" \
-            "" \
-            "0) $MENU_MAIN_0"
+        line_break
+        separator_line "="
+        tui_section "$MENU_WELCOME${versionsh_l:+  v$versionsh_l}"
+        content_line "${corename:+$corename: }$run"
+        content_line "$auto"
+        if [ -n "$PID" ]; then
+            content_line "$MENU_MEM_USED\033[36m$VmRSS\033[0m"
+            content_line "$MENU_RUNNING_TIME\033[36m$day$time\033[0m"
+        fi
+        separator_line "-"
+        tui_section "$MENU_SECTION_SERVICE"
+        tui_choice 1 "$MENU_MAIN_1"
+        tui_choice 3 "$MENU_MAIN_3"
+        content_line ""
+        tui_section "$MENU_SECTION_CONFIG"
+        tui_choice 2 "$MENU_MAIN_2"
+        tui_choice 4 "$MENU_MAIN_4"
+        tui_choice 5 "$MENU_MAIN_5"
+        tui_choice 6 "$MENU_MAIN_6"
+        content_line ""
+        tui_section "$MENU_SECTION_TOOLS"
+        tui_choice 7 "$MENU_MAIN_7"
+        tui_choice 8 "$MENU_MAIN_8"
+        tui_choice 9 "$MENU_MAIN_9"
+        tui_choice 0 "$MENU_MAIN_0"
+        separator_line "-"
+        content_line "$MENU_CREDIT_ORIGINAL"
+        content_line "$MENU_CREDIT_FORK"
+        content_line "$MENU_TG_CHANNEL\033[36;4mhttps://t.me/ShellClash\033[0m"
+        separator_line "="
         read -r -p "$MENU_MAIN_PROMPT" num
 
         case "$num" in
@@ -338,7 +347,7 @@ case "$1" in
     . "$CRASHDIR"/menus/uninstall.sh && uninstall
     ;;
 *)
-    comp_box "$MENU_WELCOME"
+    comp_box "$MENU_WELCOME" "$MENU_CREDIT_ORIGINAL" "$MENU_CREDIT_FORK"
     content_line "-t $MENU_CLI_TEST"
     content_line "-h $MENU_CLI_HELP"
     content_line "-u $MENU_CLI_UNINSTALL"

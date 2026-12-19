@@ -105,12 +105,22 @@ ebpf_core_needs_download() {
     ebpf_core_missing || ebpf_core_upgrade_digest >/dev/null
 }
 
+# A third party supplying both the binary and checksum is not verification.
+# These are the official compressed asset digests for EBPF_CORE_RELEASE.
+ebpf_core_mirror_digest() {
+    case "$EBPF_CORE_RELEASE:$1" in
+        ebpf-core-52d9b6b12082:amd64) printf '%s\n' e3cc3822fd72f46f4029e48a976115901b44b023602a41848ec31ab504f62754 ;;
+        ebpf-core-52d9b6b12082:arm64) printf '%s\n' 14cfbef279012dc97706c6af1f130e7307b636197652825b2dcb3c2a23fe9510 ;;
+        *) return 1 ;;
+    esac
+}
+
 ebpf_core_fetch() {
-    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-        --connect-timeout 10 --max-time 240 -o "$1" "$2"
+    github_https_fetch "$1" "$2"
 }
 
 ebpf_core_download() (
+    . "$CRASHDIR/libs/github_accel.sh" || return 1
     if ! arch=$(ebpf_core_arch); then
         logger "缺少 eBPF 专用内核；此架构 ($(uname -m)) 没有自动下载，需手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
         return 1
@@ -128,7 +138,15 @@ ebpf_core_download() (
     asset=CrashCore.ebpf-linux-$arch.gz
     url=https://github.com/HUMANTIEN/ShellCrash/releases/download/$EBPF_CORE_RELEASE/$asset
     logger "正在下载 Mihomo eBPF 内核 (linux/$arch)…" 33
-    if ! ebpf_core_fetch "$stage/$asset.sha256" "$url.sha256" || ! ebpf_core_fetch "$stage/$asset" "$url"; then
+    mirror_ok=0
+    if mirror_url=$(github_accel_url "$url") && expected=$(ebpf_core_mirror_digest "$arch"); then
+        if ebpf_core_fetch "$stage/$asset" "$mirror_url" &&
+            [ "$(ebpf_core_digest "$stage/$asset")" = "$expected" ]; then
+            printf '%s  %s\n' "$expected" "$asset" >"$stage/$asset.sha256" && mirror_ok=1
+        fi
+        [ "$mirror_ok" = 1 ] || logger 'GitHub 加速源下载或校验失败，改用 GitHub 直连！' 33
+    fi
+    if [ "$mirror_ok" = 0 ] && { ! ebpf_core_fetch "$stage/$asset.sha256" "$url.sha256" || ! ebpf_core_fetch "$stage/$asset" "$url"; }; then
         logger "eBPF 内核下载失败 (linux/$arch)，请检查网络或手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
         return 1
     fi

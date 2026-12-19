@@ -18,9 +18,13 @@ settings() {
         [ -z "$dns_mod" ] && dns_mod='redir_host'
         [ -z "$udp_buffer" ] && udp_buffer=OFF
 
-        comp_box "\033[30;47m$SET_MENU_TITLE\033[0m"
-        content_line "1) $SET_MENU_REDIR\t\033[36m$redir_mod$MENU_MOD\033[0m"
-        content_line "2) $SET_MENU_DNS\t\033[36m$dns_mod\033[0m"
+        line_break
+        separator_line "="
+        tui_section "$SET_MENU_TITLE"
+        separator_line "-"
+        tui_choice 1 "$SET_MENU_REDIR \033[36m$redir_mod$MENU_MOD\033[0m"
+        sub_content_line "$SET_REDIR_EBPF: $SET_EBPF_SCOPE"
+        tui_choice 2 "$SET_MENU_DNS \033[36m$dns_mod\033[0m"
         if [ "$redir_mod" = Ebpf ]; then
             content_line "3) $SET_MENU_FW_FILTER\t$SET_EBPF_LEGACY_FILTER"
         else
@@ -60,7 +64,6 @@ settings() {
             fi
             ;;
         2)
-            [ "$redir_mod" = Ebpf ] && msg_alert -t 3 "$SET_EBPF_DNS_NOTE" "$SET_EBPF_DNS_LEGACY"
             . "$CRASHDIR"/menus/dns.sh && set_dns_mod
             ;;
         3)
@@ -290,8 +293,13 @@ set_redir_mod() {
         [ -z "$redir_mod" ] && redir_mod='Redir'
         [ -z "$vm_redir" ] && vm_redir='OFF'
         firewall_area_dsc=$(echo "$SET_FW_AREA_DESC($bypass_host)" | cut -d'|' -f$firewall_area)
-        comp_box "\033[33m$SET_REDIR_RESTART_HINT\033[0m" \
-            "$SET_REDIR_CURRENT\033[47;30m$redir_mod$MENU_MOD\033[0m；  $SET_CORE_CURRENT\033[47;30m$crashcore\033[0m"
+        line_break
+        separator_line "="
+        tui_section "$SET_MENU_REDIR"
+        content_line "$SET_REDIR_CURRENT \033[36m$redir_mod$MENU_MOD\033[0m"
+        content_line "$SET_CORE_CURRENT \033[36m$crashcore\033[0m"
+        content_line "\033[33m$SET_REDIR_RESTART_HINT\033[0m"
+        separator_line "-"
         [ "$firewall_area" -le 3 ] && {
             content_line "1) $SET_SET_TO\033[32m$SET_REDIR_REDIR\033[0m：\t$SET_REDIR_REDIRDES"
             content_line "2) $SET_SET_TO\033[36m$SET_REDIR_MIX\033[0m：\t$SET_REDIR_MIXDES"
@@ -304,7 +312,9 @@ set_redir_mod() {
             content_line "6) \033[36m$SET_BYPASS_TU\033[0m：    $SET_BYPASS_TU_DESC"
             content_line ""
         }
-        content_line "a) \033[36m$SET_REDIR_EBPF\033[0m：$SET_REDIR_EBPF_DESC"
+        tui_choice a "$SET_REDIR_EBPF"
+        sub_content_line "$SET_REDIR_EBPF_DESC"
+        sub_content_line "$SET_EBPF_SCOPE / $SET_EBPF_DNS_PROFILES / $SET_EBPF_DNS_IPV6"
         content_line "7) $SET_FW_AREA：\t\033[47;30m$firewall_area_dsc\033[0m"
         if [ "$redir_mod" = Ebpf ]; then
             content_line "$SET_EBPF_LEGACY_FILTER"

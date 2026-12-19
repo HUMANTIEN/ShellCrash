@@ -1,5 +1,9 @@
 #=====DNS主菜单=====
-DNS_CURRENT_MODE="当前DNS运行模式为："
+DNS_MENU_TITLE="DNS 设置"
+DNS_CURRENT_MODE="当前 DNS 运行模式："
+DNS_EBPF_POLICY="eBPF DNS 策略（路由设置）"
+DNS_EBPF_POLICY_HINT="为已劫持的 DNS 设置下行来源策略与默认 AAAA 策略。"
+DNS_EBPF_PORT_HINT="eBPF 将劫持的 53 端口流量交给核心 DNS，不使用下方的劫持端口。"
 DNS_RESTART_NOTICE="切换模式后需要手动重启服务以生效！"
 
 DNS_MODE_MIX_DESC="CN域名DIRECT-DNS，其它fake-ip"

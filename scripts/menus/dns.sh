@@ -12,28 +12,38 @@ set_dns_mod() {
         [ -z "$hosts_opt" ] && hosts_opt=ON
         [ -z "$dns_protect" ] && dns_protect=ON
         [ -z "$ecs_subnet" ] && ecs_subnet=OFF
-        comp_box "$DNS_CURRENT_MODE\033[47;30m $dns_mod \033[0m" \
-            "\033[33m$DNS_RESTART_NOTICE\033[0m"
-        content_line "1) $DNS_SET_TO MIX$COMMON_MOD：\t\033[32m$DNS_MODE_MIX_DESC\033[0m"
-        content_line "2) $DNS_SET_TO Route$COMMON_MOD：\t\033[32m$DNS_MODE_ROUTE_DESC\033[0m"
-        content_line "3) $DNS_SET_TO Redir$COMMON_MOD：\t\033[33m$DNS_MODE_REDIR_DESC\033[0m"
-        content_line "b) \033[32m$DNS_MODE_CUSTOM\033[0m"
+        line_break
+        separator_line "="
+        tui_section "$DNS_MENU_TITLE"
+        content_line "$DNS_CURRENT_MODE \033[36m$dns_mod\033[0m"
+        content_line "\033[33m$DNS_RESTART_NOTICE\033[0m"
+        if [ "$redir_mod" = Ebpf ]; then
+            separator_line "-"
+            tui_choice d "$DNS_EBPF_POLICY"
+            sub_content_line "$DNS_EBPF_POLICY_HINT"
+            sub_content_line "$DNS_EBPF_PORT_HINT"
+        fi
+        separator_line "-"
+        tui_choice 1 "$DNS_SET_TO MIX: $DNS_MODE_MIX_DESC"
+        tui_choice 2 "$DNS_SET_TO Route: $DNS_MODE_ROUTE_DESC"
+        tui_choice 3 "$DNS_SET_TO Redir: $DNS_MODE_REDIR_DESC"
+        tui_choice b "$DNS_MODE_CUSTOM"
         case "${dns_redir:-ON}" in
             LAN) dns_scope_label=$DNS_HIJACK_LAN ;;
             LOCAL) dns_scope_label=$DNS_HIJACK_LOCAL ;;
             OFF) dns_scope_label=$DNS_HIJACK_OFF ;;
             *) dns_scope_label=$DNS_HIJACK_ON ;;
         esac
-        content_line "c) $DNS_HIJACK_SWITCH：\033[36m$dns_scope_label\033[0m"
+        tui_choice c "$DNS_HIJACK_SWITCH: \033[36m$dns_scope_label\033[0m"
         content_line ""
         if [ "$dns_mod" = custom ]; then
             content_line "\033[33m$DNS_CUSTOM_NOTICE\033[0m"
         else
-            content_line "4) $DNS_MENU_PROTECT：\t \033[36m$dns_protect\033[0m\t$DNS_PROTECT_DESC"
-            content_line "5) $DNS_MENU_HOSTS：\t \033[36m$hosts_opt\033[0m\t$DNS_HOSTS_DESC"
-            content_line "6) $DNS_MENU_ECS：\t \033[36m$ecs_subnet\033[0m\t$DNS_ECS_DESC"
+            tui_choice 4 "$DNS_MENU_PROTECT: \033[36m$dns_protect\033[0m $DNS_PROTECT_DESC"
+            tui_choice 5 "$DNS_MENU_HOSTS: \033[36m$hosts_opt\033[0m $DNS_HOSTS_DESC"
+            tui_choice 6 "$DNS_MENU_ECS: \033[36m$ecs_subnet\033[0m $DNS_ECS_DESC"
         fi
-        content_line "7) $DNS_MENU_REDIR：\033[36m$dns_redir_port\033[0m\t$DNS_REDIR_PORT_DESC"
+        tui_choice 7 "$DNS_MENU_REDIR: \033[36m$dns_redir_port\033[0m $DNS_REDIR_PORT_DESC"
         if [ "$dns_mod" != custom ]; then
             [ "$dns_mod" = "mix" ] &&
                 content_line "8) \033[33m$DNS_FAKEIP_MENU\033[0m"
@@ -85,6 +95,13 @@ set_dns_mod() {
             esac
             setconfig dns_redir "$dns_redir"
             common_success
+            ;;
+        d)
+            if [ "$redir_mod" = Ebpf ]; then
+                . "$CRASHDIR"/menus/ebpf.sh && set_ebpf
+            else
+                errornum
+            fi
             ;;
         4 | 5 | 6 | 8 | 9)
             if [ "$dns_mod" = custom ]; then

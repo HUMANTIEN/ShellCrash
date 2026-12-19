@@ -108,6 +108,17 @@ if [ "$redir_mod" = Ebpf ]; then
     . "$CRASHDIR"/libs/ebpf_core.sh
     . "$CRASHDIR"/libs/ebpf_dependencies.sh
     . "$CRASHDIR"/libs/ebpf_runtime.sh
+    . "$CRASHDIR"/libs/ebpf_lan.sh || exit 1
+    # On a fresh Linux install, dependency preparation may supply iproute2.
+    if [ -z "$firewall_area" ] && ebpf_lan_is_auto; then firewall_area=1; fi
+    if ebpf_lan_is_auto && [ "$firewall_area" != 2 ] && ! command -v ip >/dev/null; then
+        ebpf_dependencies_prepare || exit 1
+    fi
+    if ! ebpf_lan_resolve; then
+        logger 'eBPF: 无法安全检测到局域网接口和来源网段，请在设置中手动填写。' 31
+        exit 1
+    fi
+    [ "$ebpf_lan_kind" != one-arm ] || logger "eBPF: 单臂旁路由候选 $ebpf_interfaces，仅为检测结果，不会修改客户端网关。" 33
     ebpf_validate_config && ebpf_dependencies_prepare && ebpf_preflight || exit 1
     rm -f "$TMPDIR"/ebpf.status "$TMPDIR"/ebpf-start.log
 fi

@@ -28,7 +28,12 @@ task_logger(){
 #任务命令
 check_update(){ #检查更新工具
     get_bin "$TMPDIR"/crashversion "$1" echooff
-    [ "$?" = "0" ] && . "$TMPDIR"/crashversion 2>/dev/null
+    if [ "$?" = 0 ]; then
+        case "$1" in
+            version) IFS= read -r versionsh <"$TMPDIR/crashversion" ;;
+            bin/version) bin_version_load "$TMPDIR/crashversion" ;;
+        esac
+    fi
     rm -rf "$TMPDIR"/crashversion
 }
 update_core(){ #自动更新内核
@@ -61,7 +66,7 @@ update_core(){ #自动更新内核
 update_scripts(){ #自动更新脚本
     #检查版本
     check_update version
-    if [ -z "$versionsh" -o "$versionsh" = "versionsh_l" ];then
+    if [ -z "$versionsh" ] || [ "$versionsh" = "$versionsh_l" ]; then
         task_logger "$TASK_CMD_SCRIPT_SKIP"
         return 0
     else

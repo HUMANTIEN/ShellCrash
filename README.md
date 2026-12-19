@@ -28,6 +28,8 @@
 - **Multiple Operation Modes**: Supports switching between various traffic forwarding modes, including Router mode and Local mode.
 - **One-Click Maintenance**: Built-in online update functionality to keep the script and features up to date.
 
+Original author: [Juewuy](https://github.com/juewuy/ShellCrash) · Fork contributor: Humeism.
+
 ### Install the eBPF-enabled fork
 
 The eBPF integration is on this fork's `dev` branch. Log in to the device with SSH as root and install from this fork, not the upstream repository:
@@ -48,12 +50,14 @@ Choose the installation directory and command alias when prompted. Run `. /etc/p
 
 Import a valid Mihomo configuration or subscription before enabling eBPF below. Linux dependencies and the matching core are installed on the first eBPF startup, not when installing ShellCrash itself.
 
+**GitHub acceleration:** Open **Update/Uninstall → Update source (7) → GitHub acceleration (f)**. Select direct access, the built-in accelerator, or a custom HTTPS prefix such as `https://mirror.example.com/`. Enter just the prefix; ShellCrash appends the full GitHub URL. Acceleration requires `curl` and falls back to the original source on failure. Existing jsDelivr, Cloudflare and custom update sources remain available. Repository CDNs cannot serve release assets; the eBPF core uses the GitHub accelerator and is checked against a built-in official SHA-256 before execution. Only trust accelerators you would trust to supply script updates.
+
 ### Optional eBPF transparent proxy
 
 The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and bypass modes are unchanged.
 
 1. Select Meta in core management, then **Settings → Routing mode → eBPF**. Choose shared LAN/container traffic, local traffic, or both.
-2. Shared/hybrid requires actual downstream interfaces and source CIDRs, separated by spaces. Example: interfaces `br-lan docker0`, sources `192.168.1.0/24 172.17.0.0/16`. Only forwarded TCP/UDP matching a selected interface and source network is intercepted. Interfaces must exist at startup, and clients must actually route through the device; bridged containers must use the selected interfaces. Replace the examples with the real network topology.
+2. Shared/hybrid mode detects the LAN interface and its directly connected source prefixes by default. A successful first detection selects shared-only mode. It prefers OpenWrt's `lan` device, then an identifiable LAN bridge or an unambiguous Ethernet link. A LAN sharing its uplink is marked as a one-arm candidate; detection does not change client gateways. If detection is ambiguous, set both the lists in options `4` and `5`, or press `a` to restore auto. Example: interfaces `br-lan docker0`, sources `192.168.1.0/24 172.17.0.0/16`. Container bridges are manual. Only forwarded TCP/UDP matching the ingress interface and source network is intercepted.
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 

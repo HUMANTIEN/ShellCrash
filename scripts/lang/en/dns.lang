@@ -1,5 +1,9 @@
 #===== DNS Main Menu =====
+DNS_MENU_TITLE="DNS settings"
 DNS_CURRENT_MODE="Current DNS running mode:"
+DNS_EBPF_POLICY="eBPF DNS policies (routing settings)"
+DNS_EBPF_POLICY_HINT="Configure downstream source policies and the default AAAA policy for intercepted DNS."
+DNS_EBPF_PORT_HINT="eBPF sends intercepted port 53 traffic to core DNS, not the redirect port below."
 DNS_RESTART_NOTICE="Changes require a manual service restart to take effect."
 
 DNS_MODE_MIX_DESC="CN domains use DIRECT-DNS, others use fake-ip"

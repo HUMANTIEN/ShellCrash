@@ -19,9 +19,14 @@ MENU_YES="Yes"
 MENU_NO="No"
 
 # ===== Welcome & Status =====
-MENU_WELCOME="Welcome to ShellCrash!"
+MENU_WELCOME="ShellCrash"
+MENU_SECTION_SERVICE="Service"
+MENU_SECTION_CONFIG="Configuration"
+MENU_SECTION_TOOLS="Tools and support"
+MENU_CREDIT_ORIGINAL="Original author: Juewuy"
+MENU_CREDIT_FORK="Fork contributor: Humeism"
 
-MENU_RUN_ON=" Running"
+MENU_RUN_ON="Running"
 MENU_RUN_SET="Configured"
 MENU_RUN_OFF="Stopped"
 

@@ -82,7 +82,8 @@ for file in start.sh starts/bfstart.sh starts/afstart.sh starts/fw_stop.sh start
     sed -i "s|/bin/sh|/bin/$shtype|" "$CRASHDIR/$file" 2>/dev/null
     chmod +x "$CRASHDIR/$file" 2>/dev/null
 done
-setconfig versionsh_l $version
+[ ! -s "$CRASHDIR/version" ] || IFS= read -r version <"$CRASHDIR/version"
+setconfig versionsh_l "${version:-1.9.6alpha1}"
 #生成用于执行启动服务的变量文件
 DIRECTORIES_FILE="$CRASHDIR"/configs/directories.env
 COMMAND_FILE="$CRASHDIR"/configs/command.env
@@ -112,6 +113,12 @@ grep -q 'firewall_mod' "$CRASHDIR/configs/ShellClash.cfg" 2>/dev/null || {
     setconfig firewall_mod $firewall_mod
 }
 #设置更新地址
+case "$url" in
+    https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev)
+        release_type=dev
+        setconfig url_id ''
+        ;;
+esac
 [ -n "$url" ] && setconfig update_url "$url"
 [ -n "$release_type" ] && setconfig release_type "$release_type"
 #设置语言

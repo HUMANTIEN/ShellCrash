@@ -30,6 +30,11 @@ arch_name=mips
 uname() { case "$1" in -m) printf '%s\n' "$arch_name" ;; -s) printf 'Linux\n' ;; *) command uname "$@" ;; esac; }
 ebpf_core_fetch() {
     case "$2" in
+        https://mirror.example.org/*)
+            printf '%s\n' "$2" >>"$sandbox/mirror-requests"
+            cp "$sandbox/${mirror_fixture:-not-found}" "$1" || return 1
+            return 0
+            ;;
         https://github.com/HUMANTIEN/ShellCrash/releases/download/"$EBPF_CORE_RELEASE"/CrashCore.ebpf-linux-*) ;;
         *) fail "unexpected core URL: $2" ;;
     esac
@@ -198,6 +203,32 @@ requests=$(wc -l <"$sandbox/requests")
 rm -r "$sandbox/assets"
 check_core || fail 'cached core required network access'
 [ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 're-downloaded a cached core'
+
+# An accelerator serves the archive only. The expected hash comes from the
+# installed script; a bad mirror is never used as an executable.
+arch_name=x86_64
+asset=CrashCore.ebpf-linux-amd64.gz
+mkdir "$sandbox/assets"
+gzip -c "$sandbox/release-amd64" >"$sandbox/assets/$asset"
+(cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
+cp "$sandbox/assets/$asset" "$sandbox/good-mirror"
+printf 'not the released binary\n' >"$sandbox/bad-mirror"
+ebpf_core_mirror_digest() {
+    [ "$1" = amd64 ] || return 1
+    ebpf_core_digest "$sandbox/good-mirror"
+}
+github_accel=https://mirror.example.org/gh
+rm "$CRASHDIR/CrashCore.ebpf" "$marker"
+mirror_fixture=good-mirror
+check_core || fail 'verified mirror download failed'
+[ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'official server contacted after accepted mirror download'
+[ "$(cat "$sandbox/mirror-requests")" = "$github_accel/https://github.com/HUMANTIEN/ShellCrash/releases/download/$EBPF_CORE_RELEASE/$asset" ] || fail 'mirror archive URL incorrect'
+cmp -s "$CRASHDIR/CrashCore.ebpf" "$sandbox/release-amd64" || fail 'incorrect mirror content installed'
+rm "$CRASHDIR/CrashCore.ebpf" "$marker"
+mirror_fixture=bad-mirror
+check_core || fail 'bad mirror did not fall back to official release'
+[ "$(tail -n 2 "$sandbox/requests")" = "$(printf '%s\n' "$asset.sha256" "$asset")" ] || fail 'fallback did not fetch both official files'
+cmp -s "$CRASHDIR/CrashCore.ebpf" "$sandbox/release-amd64" || fail 'bad mirror was installed'
 
 # When leaving eBPF, ordinary cache discovery must never move or select the dedicated core.
 dd if=/dev/zero bs=1024 count=1024 >>"$CRASHDIR/CrashCore.raw" 2>/dev/null
