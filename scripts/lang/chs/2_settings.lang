@@ -114,7 +114,7 @@ ADV_DNS_PORT="修改DNS监听端口"
 ADV_PANEL_PORT="修改面板访问端口"
 ADV_PANEL_PASS="设置面板访问密码"
 ADV_PANEL_PASS_INPUT="请输入面板访问密码（输入0删除）"
-ADV_PANEL_PASS_LAN_REQUIRED="局域网面板已配置：密码至少 16 位，只用英文字母、数字、下划线或短横线。若要删除密码，先在「访问与控制 (7) → eBPF 局域网面板与 API (8)」关闭局域网访问。"
+ADV_PANEL_PASS_LAN_REQUIRED="局域网面板已配置：密码不能为空、不能含控制字符或以空格结尾。若要删除密码，请先在「访问与控制 (7) → eBPF 局域网面板与 API (8)」关闭局域网访问。"
 ADV_HOST="自定义本机 Host 地址"
 ADV_TABLE="自定义路由表"
 # Advanced auth

@@ -115,7 +115,7 @@ generate_set_and_hosts_yaml() {
             # opened independently below; setting bind-address here would also
             # expose the mixed proxy port to the whole LAN.
             set_controller="$ebpf_controller_host:$db_port"
-            set_secret="'$secret'"
+            set_secret="'$(printf '%s' "$secret" | sed "s/'/''/g")'"
         fi
     fi
     cat >"$TMPDIR"/set.yaml <<EOF
@@ -481,7 +481,7 @@ modify_yaml() {
                 return 1
             fi
             if ! ebpf_controller_secret_valid "$secret"; then
-                logger 'eBPF: 局域网面板需要有效的 API 密钥；请在「访问与控制」重新设置。' 31
+                logger 'eBPF: 局域网面板需要非空密码，不能包含控制字符或以空格结尾；请检查「自定义端口及密钥 → 面板访问密码」。' 31
                 return 1
             fi
         fi

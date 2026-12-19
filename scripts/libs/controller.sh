@@ -27,8 +27,9 @@ ebpf_controller_lan_host() {
 }
 
 ebpf_controller_secret_valid() {
-    case "$1" in *[!A-Za-z0-9_-]*) return 1 ;; esac
-    [ "${#1}" -ge 16 ]
+    # HTTP header values cannot carry control characters, and trailing spaces
+    # are stripped by the HTTP parser before Mihomo compares the bearer token.
+    case "$1" in ''|*[[:cntrl:]]*|*' ') return 1 ;; esac
 }
 
 # The configured address must still be assigned locally. If the interface went

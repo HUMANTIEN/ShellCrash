@@ -20,9 +20,17 @@ ip() { [ "$1" = -o ] && [ "$2" = -4 ] && [ "$3" = addr ] && cat "$work/addr"; }
 ! ebpf_controller_lan_host '192.168.50.1;touch'
 ebpf_controller_lan_host 192.168.50.1
 ebpf_controller_secret_valid "$secret"
-! ebpf_controller_secret_valid short
+ebpf_controller_secret_valid short
+ebpf_controller_secret_valid 'ab.c!@#'
+for invalid_secret in '' 'ends in space ' "$(printf 'two\nlines')"; do
+    if ebpf_controller_secret_valid "$invalid_secret"; then
+        echo 'LAN panel accepted an empty or HTTP-incompatible secret' >&2
+        exit 1
+    fi
+done
 
 printf '192.168.50.1:9090\n' >"$TMPDIR/ebpf-controller"
+secret="ab'c.! #"
 printf '%s\n' "$secret" >"$TMPDIR/ebpf-controller.secret"
 touch "$TMPDIR/ebpf-started"
 [ "$(controller_url /ui/)" = 'http://192.168.50.1:9090/ui/' ]
@@ -49,7 +57,7 @@ generate_set_and_hosts_yaml() { :; }
 . "$root/scripts/starts/clash_modify.sh"
 generate_set_and_hosts_yaml || :
 [ "$(awk -F': ' '/^external-controller:/ {print $2}' "$TMPDIR/set.yaml")" = '192.168.50.1:9090' ]
-grep -q '^secret: '\''test_secret_0123456789'\''$' "$TMPDIR/set.yaml"
+grep -Fxq "secret: 'ab''c.! #'" "$TMPDIR/set.yaml"
 grep -q '^bind-address: 127.0.0.1$' "$TMPDIR/set.yaml"
 grep -q '^mixed-port: 7890$' "$TMPDIR/set.yaml"
 
@@ -129,32 +137,26 @@ done
     msg_alert() { printf '%s\n' "$@"; }
     . "$root/scripts/menus/7_gateway.sh"
     gen_random() { : >"$work/random-called"; return 1; }
-    for existing in '' short 'existing.secret-0123456789'; do
-        printf 'ebpf_controller_host=\ndns_nameserver=1.1.1.1\n' >"$cfg"
-        [ -z "$existing" ] || printf 'secret=%s\n' "$existing" >>"$cfg"
-        cp "$cfg" "$work/config-before"
-        if set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
+    printf 'ebpf_controller_host=\ndns_nameserver=1.1.1.1\n' >"$cfg"
+    cp "$cfg" "$work/config-before"
+    if set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
 192.168.50.1
 EOF_ADDRESS
-        then
-            echo 'LAN panel accepted a missing or weak secret' >&2
-            exit 1
-        fi
-        cmp "$work/config-before" "$cfg"
-        if [ -z "$existing" ]; then
-            grep -Fq '尚未设置面板访问密码' "$work/menu"
-        else
-            grep -Fq '已读取面板访问密码，但它不符合 LAN API 要求' "$work/menu"
-            if grep -Fq "$existing" "$work/menu"; then exit 1; fi
-        fi
+    then
+        echo 'LAN panel accepted a missing secret' >&2
+        exit 1
+    fi
+    cmp "$work/config-before" "$cfg"
+    grep -Fq '设置非空密码' "$work/menu"
+    for existing in short 'ab.c!@#'; do
+        printf "secret='%s'\ndns_nameserver=1.1.1.1\n" "$existing" >"$cfg"
+        set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
+192.168.50.1
+EOF_ADDRESS
+        grep -qx 'ebpf_controller_host=192.168.50.1' "$cfg"
+        grep -Fxq "secret='$existing'" "$cfg"
+        grep -Fq 'http://192.168.50.1:9090/ui/' "$work/menu"
     done
-    printf 'secret=test_secret_0123456789\ndns_nameserver=1.1.1.1\n' >"$cfg"
-    set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
-192.168.50.1
-EOF_ADDRESS
-    grep -qx 'ebpf_controller_host=192.168.50.1' "$cfg"
-    grep -qx 'secret=test_secret_0123456789' "$cfg"
-    grep -Fq 'http://192.168.50.1:9090/ui/' "$work/menu"
     setconfig secret ''
     set_ebpf_controller >"$work/menu" <<'EOF_LOOPBACK'
 0
@@ -170,22 +172,16 @@ EOF_LOOPBACK
     common_failed() { exit 1; }
     printf 'secret=test_secret_0123456789\nebpf_controller_host=192.168.50.1\n' >"$cfg"
     cp "$cfg" "$work/config-before"
-    set_adv_config >"$work/menu" <<'EOF_ADV'
-6
-short
-6
-0
-0
-EOF_ADV
+    printf '%s\n' 6 0 6 'trailing space ' 0 >"$work/adv-input"
+    set_adv_config >"$work/menu" <"$work/adv-input"
     cmp "$work/config-before" "$cfg"
     grep -Fq '局域网面板已配置' "$work/menu"
     set_adv_config >"$work/menu" <<'EOF_ADV'
 6
-another_valid_secret_123
+ab.c!@#
 0
 EOF_ADV
-    ( . "$cfg"; [ "$secret" = another_valid_secret_123 ] )
-    setconfig ebpf_controller_host ''
+    ( . "$cfg"; [ "$secret" = 'ab.c!@#' ] )
     set_adv_config >"$work/menu" <<'EOF_ADV'
 6
 plain'$word with spaces
