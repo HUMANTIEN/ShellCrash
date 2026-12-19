@@ -184,10 +184,15 @@ tui_columns() {
                 left_width[l] = cells
             }
         }
+        function spaces(n,    out, j) {
+            out = ""
+            for (j = 0; j < n; j++) out = out " "
+            return out
+        }
         END {
             if (overflow) exit 1
             for (i = 1; (i <= l || i <= r); i++) {
-                if (i <= r) printf "%s%*s%s\n", left[i], middle - left_width[i], "", right[i]
+                if (i <= r) printf "%s%s%s\n", left[i], spaces(middle - left_width[i]), right[i]
                 else print left[i]
             }
         }
