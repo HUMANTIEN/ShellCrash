@@ -23,7 +23,6 @@ settings() {
         tui_section "$SET_MENU_TITLE"
         separator_line "-"
         tui_choice 1 "$SET_MENU_REDIR \033[36m$redir_mod$MENU_MOD\033[0m"
-        sub_content_line "$SET_REDIR_EBPF: $SET_EBPF_SCOPE"
         tui_choice 2 "$SET_MENU_DNS \033[36m$dns_mod\033[0m"
         if [ "$redir_mod" = Ebpf ]; then
             content_line "3) $SET_MENU_FW_FILTER\t$SET_EBPF_LEGACY_FILTER"
@@ -284,15 +283,24 @@ set_redir_config() {
     msg_alert "\033[36m$SET_REDIR_APPLIED $redir_mod $SET_MODE_SUFFIX\033[0m"
 }
 
+redir_tun_supported() {
+    [ -e /dev/net/tun ] || ip tuntap >/dev/null 2>&1 || modprobe tun 2>/dev/null
+}
+
 # 路由模式设置
 set_redir_mod() {
+    local area
+    . "$CRASHDIR"/menus/ebpf.sh || return 1
     while true; do
-        [ -n "$(ls /dev/net/tun 2>/dev/null)" ] || ip tuntap >/dev/null 2>&1 || modprobe tun 2>/dev/null && sup_tun=1
-        [ -z "$firewall_area" ] && firewall_area=1
-        [ "$firewall_area" = 4 ] && redir_mod="$MENU_PURE_MOD"
+        area=${firewall_area:-1}
+        [ "$area" = 4 ] && redir_mod="$MENU_PURE_MOD"
         [ -z "$redir_mod" ] && redir_mod='Redir'
         [ -z "$vm_redir" ] && vm_redir='OFF'
-        firewall_area_dsc=$(echo "$SET_FW_AREA_DESC($bypass_host)" | cut -d'|' -f$firewall_area)
+        if [ "$redir_mod" = Ebpf ]; then
+            firewall_area_dsc=$(ebpf_menu_scope_label "$area")
+        else
+            firewall_area_dsc=$(echo "$SET_FW_AREA_DESC($bypass_host)" | cut -d'|' -f"$area")
+        fi
         line_break
         separator_line "="
         tui_section "$SET_MENU_REDIR"
@@ -300,21 +308,21 @@ set_redir_mod() {
         content_line "$SET_CORE_CURRENT \033[36m$crashcore\033[0m"
         content_line "\033[33m$SET_REDIR_RESTART_HINT\033[0m"
         separator_line "-"
-        [ "$firewall_area" -le 3 ] && {
+        [ "$area" -le 3 ] && {
             content_line "1) $SET_SET_TO\033[32m$SET_REDIR_REDIR\033[0m：\t$SET_REDIR_REDIRDES"
             content_line "2) $SET_SET_TO\033[36m$SET_REDIR_MIX\033[0m：\t$SET_REDIR_MIXDES"
             content_line "3) $SET_SET_TO\033[32m$SET_REDIR_TPROXY\033[0m：\t$SET_REDIR_TPROXYDES"
             content_line "4) $SET_SET_TO\033[33m$SET_REDIR_TUN\033[0m：\t$SET_REDIR_TUNDES"
             content_line ""
         }
-        [ "$firewall_area" = 5 ] && {
+        [ "$area" = 5 ] && {
             content_line "5) \033[32m$SET_BYPASS_TCP\033[0m：    $SET_BYPASS_TCP_DESC"
             content_line "6) \033[36m$SET_BYPASS_TU\033[0m：    $SET_BYPASS_TU_DESC"
             content_line ""
         }
         tui_choice a "$SET_REDIR_EBPF"
         sub_content_line "$SET_REDIR_EBPF_DESC"
-        sub_content_line "$SET_EBPF_SCOPE / $SET_EBPF_DNS_PROFILES / $SET_EBPF_DNS_IPV6"
+        tui_choice b "$SET_EBPF_ADVANCED"
         content_line "7) $SET_FW_AREA：\t\033[47;30m$firewall_area_dsc\033[0m"
         if [ "$redir_mod" = Ebpf ]; then
             content_line "$SET_EBPF_LEGACY_FILTER"
@@ -323,7 +331,7 @@ set_redir_mod() {
             content_line "9) $SET_FW_SWITCH：\t\033[47;30m$firewall_mod\033[0m"
         fi
         btm_box "" "0) $COMMON_BACK"
-        read -r -p "$COMMON_INPUT> " num
+        read -r -p "$COMMON_INPUT> " num || break
         case "$num" in
         "" | 0)
             break
@@ -333,7 +341,7 @@ set_redir_mod() {
             set_redir_config
             ;;
         2)
-            if [ -n "$sup_tun" ]; then
+            if redir_tun_supported; then
                 redir_mod=Mix
                 set_redir_config
             else
@@ -368,7 +376,7 @@ set_redir_mod() {
             fi
             ;;
         4)
-            if [ -n "$sup_tun" ]; then
+            if redir_tun_supported; then
                 redir_mod=Tun
                 set_redir_config
             else
@@ -386,7 +394,10 @@ set_redir_mod() {
             set_redir_config
             ;;
         a)
-            . "$CRASHDIR"/menus/ebpf.sh && set_ebpf
+            set_ebpf_mode || :
+            ;;
+        b)
+            set_ebpf_advanced || :
             ;;
         7)
             set_firewall_area
@@ -466,20 +477,57 @@ inputport() {
     return 0
 }
 
+# Keep the panel port, secret and bind address together.
+set_panel_address() {
+    local address
+    . "$CRASHDIR/libs/controller.sh" || return 1
+    comp_box "$ADV_PANEL_ADDRESS" "$ADV_PANEL_ADDRESS_HELP" "$ADV_PANEL_ADDRESS_INPUT"
+    IFS= read -r -p "$COMMON_INPUT> " address || return 1
+    case "$address" in
+        '') return 0 ;;
+        0) address='' ;;
+        *)
+            if ! ebpf_controller_lan_host "$address"; then
+                msg_alert "$ADV_PANEL_ADDRESS_INVALID"
+                return 1
+            fi
+            if [ -z "$secret" ]; then
+                msg_alert "$ADV_PANEL_ADDRESS_SECRET_REQUIRED"
+                return 1
+            fi
+            if ! ebpf_controller_secret_valid "$secret"; then
+                msg_alert "$ADV_PANEL_PASS_LAN_REQUIRED"
+                return 1
+            fi
+            ;;
+    esac
+    setconfig ebpf_controller_host "$address" || { common_failed; return 1; }
+    ebpf_controller_host=$address
+    if [ -n "$address" ]; then
+        msg_alert "$ADV_PANEL_ADDRESS_SAVED" "http://$address:$db_port/ui/"
+    else
+        msg_alert "$ADV_PANEL_ADDRESS_SAVED"
+    fi
+}
+
 # 端口设置
 set_adv_config() {
     local next_secret
     while true; do
+        secret=''
         . "$CFG_PATH" >/dev/null
         [ -z "$table" ] && table=100
         [ -z "$authentication" ] && auth="$COMMON_UNSET" || auth="******"
-        comp_box "1) $ADV_HTTP_PORT：\t\033[36m$mix_port\033[0m" \
+        top_box "1) $ADV_HTTP_PORT：\t\033[36m$mix_port\033[0m" \
             "2) $ADV_HTTP_AUTH：\t\033[36m$auth\033[0m" \
             "3) $ADV_REDIR_PORT：\t\033[36m$redir_port,$((redir_port + 1))\033[0m" \
             "4) $ADV_DNS_PORT：\t\t\033[36m$dns_port\033[0m" \
             "5) $ADV_PANEL_PORT：\t\t\033[36m$db_port\033[0m" \
-            "6) $ADV_PANEL_PASS：\t\t\033[36m${secret:-$COMMON_UNSET}\033[0m" \
-            "8) $ADV_HOST：\t\033[36m$host\033[0m" \
+            "6) $ADV_PANEL_PASS：\t\t\033[36m${secret:-$COMMON_UNSET}\033[0m"
+        if [ "$redir_mod" = Ebpf ]; then
+            tui_choice 7 "$ADV_PANEL_ADDRESS: \033[36m${ebpf_controller_host:-127.0.0.1}\033[0m"
+        fi
+        btm_box "8) $ADV_HOST：\t\033[36m$host\033[0m" \
             "9) $ADV_TABLE：\t\t\033[36m$table,$((table + 1))\033[0m" \
             "" \
             "0) $COMMON_BACK"
@@ -566,6 +614,13 @@ set_adv_config() {
                 common_failed
             fi
             ;;
+        7)
+            if [ "$redir_mod" = Ebpf ]; then
+                set_panel_address || continue
+            else
+                errornum
+            fi
+            ;;
         8)
             comp_box "\033[33m$ADV_HOST_WARN_LAN\033[0m" \
                 "\033[31m$ADV_HOST_WARN_CHANGE\033[0m"
@@ -608,28 +663,39 @@ set_adv_config() {
 
 set_firewall_area() {
     while true; do
-        comp_box "\033[33m$FW_AREA_NOTE_1\033[0m" \
-            "\033[33m$FW_AREA_NOTE_2\033[0m" \
-            "" \
-            "$SET_FW_AREA_CURRENT$firewall_area_dsc"
-        btm_box "1) \033[32m$FW_AREA_LAN\033[0m" \
-            "2) \033[36m$FW_AREA_LOCAL\033[0m" \
-            "3) \033[32m$FW_AREA_BOTH\033[0m" \
-            "4) $FW_AREA_NONE" \
-            "" \
-            "0) $COMMON_BACK"
-        read -r -p "$COMMON_INPUT> " num
+        if [ "$redir_mod" = Ebpf ]; then
+            firewall_area_dsc=$(ebpf_menu_scope_label "${firewall_area:-1}")
+            top_box "$SET_FW_AREA_CURRENT$firewall_area_dsc"
+            btm_box "1) \033[32m$SET_EBPF_SHARED\033[0m" \
+                "2) \033[36m$SET_EBPF_LOCAL\033[0m" \
+                "3) \033[32m$SET_EBPF_HYBRID\033[0m" \
+                "4) $FW_AREA_NONE" \
+                "0) $COMMON_BACK"
+        else
+            comp_box "\033[33m$FW_AREA_NOTE_1\033[0m" \
+                "\033[33m$FW_AREA_NOTE_2\033[0m" \
+                "" \
+                "$SET_FW_AREA_CURRENT$firewall_area_dsc"
+            btm_box "1) \033[32m$FW_AREA_LAN\033[0m" \
+                "2) \033[36m$FW_AREA_LOCAL\033[0m" \
+                "3) \033[32m$FW_AREA_BOTH\033[0m" \
+                "4) $FW_AREA_NONE" \
+                "" \
+                "0) $COMMON_BACK"
+        fi
+        read -r -p "$COMMON_INPUT> " num || break
+        if [ "$redir_mod" = Ebpf ]; then
+            case "$num" in
+                ''|0) break ;;
+                [1-3]) set_ebpf_scope "$num" || :; continue ;;
+            esac
+        fi
         case "$num" in
         "" | 0)
             break
             ;;
         [1-4])
-            if [ "$redir_mod" = Ebpf ] && [ "$num" != 4 ]; then
-                . "$CRASHDIR"/menus/ebpf.sh && set_ebpf "$num"
-                firewall_area_dsc=$(echo "$SET_FW_AREA_DESC" | cut -d'|' -f"$firewall_area")
-                continue
-            fi
-            if [ "$firewall_area" -ge 4 ] || [ "$redir_mod" = Ebpf ]; then
+            if [ "${firewall_area:-1}" -ge 4 ] || [ "$redir_mod" = Ebpf ]; then
                 redir_mod=''
             fi
             firewall_area="$num"

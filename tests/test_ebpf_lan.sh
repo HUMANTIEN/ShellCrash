@@ -191,45 +191,159 @@ firewall_area= ebpf_interfaces= ebpf_source_cidrs=
     ebpf_lan_resolve "$net" && ebpf_validate_config || fail 'explicit local-only requires a LAN'
 )
 
-# Drive the real menu with fixed input; a canceled scope edit must not write
-# anything, while saving the first-time detected scope must not freeze CIDRs.
-setconfig() { printf '%s=%s\n' "$1" "$2" >>"$test_dir/saved"; }
+# Use the production routing menu with an isolated shell configuration.
+CFG_PATH=$test_dir/saved
+menu_output=$test_dir/menu
+load_lang() { :; }
+. "$CRASHDIR/menus/2_settings.sh"
+setconfig() { printf '%s=%s\n' "$1" "$2" >>"$CFG_PATH"; }
 btm_box() { :; }
 comp_box() { :; }
+top_box() { :; }
 msg_alert() { content_line "$*"; }
+common_success() { :; }
 common_failed() { fail 'save failed'; }
 errornum() { fail 'unexpected menu selection'; }
-redir_mod=Redir firewall_area=2
-if ebpf_config_menu '' "$net" >"$test_dir/menu" <<'EOF'
-3
+expect_saved() {
+    actual=$(sort "$CFG_PATH")
+    expected=$(printf '%s\n' "$1" | sort)
+    [ "$actual" = "$expected" ] || fail "expected writes '$expected', got '$actual'"
+}
+redir_mod=Redir firewall_area= dns_mod=redir_host
+
+# Direct activation defaults to LAN-only, without capturing the live selectors.
+(
+    : >"$CFG_PATH"
+    set_ebpf_mode "$net" >"$menu_output"
+    expect_saved 'firewall_area=1
+redir_mod=Ebpf'
+    [ "$firewall_area:$redir_mod:$ebpf_interfaces:$ebpf_source_cidrs" = '1:Ebpf::' ] || fail 'first activation pinned live selectors'
+    contains 'Possible one-arm side router' "$menu_output"
+)
+
+(
+    ip() { return 1; }
+    : >"$CFG_PATH"
+    if set_ebpf_mode "$net" >"$menu_output"; then fail 'activated without a LAN or explicit scope'; fi
+    contains "$SET_EBPF_ADVANCED_HINT" "$menu_output"
+    [ ! -s "$CFG_PATH" ] && [ -z "$firewall_area" ] && [ "$redir_mod" = Redir ] || fail 'failed activation changed configuration'
+
+    firewall_area=2
+    set_ebpf_mode "$net" >"$menu_output"
+    expect_saved 'firewall_area=2
+redir_mod=Ebpf'
+)
+
+(
+    : >"$CFG_PATH"
+    if (crashcore=clash; set_ebpf_mode "$net") >"$menu_output"; then fail 'activated without Meta'; fi
+    if (disoverride=1; set_ebpf_mode "$net") >"$menu_output"; then fail 'activated with overrides disabled'; fi
+    [ ! -s "$CFG_PATH" ] || fail 'a failed guard saved an eBPF profile'
+)
+
+# Suitable scopes and selectors survive legacy mode switches; pure and bypass
+# cannot be activated as eBPF scopes and use shared only after validation.
+(
+    firewall_area=3 ebpf_interfaces=docker0 ebpf_source_cidrs=172.17.0.0/16
+    ip() { return 1; }
+    : >"$CFG_PATH"
+    set_redir_mod >"$menu_output" <<'EOF'
+a
+1
 0
 EOF
-then fail 'cancel succeeded'; fi
-[ ! -e "$test_dir/saved" ] || fail 'cancel wrote config'
-contains 'Possible one-arm side router' "$test_dir/menu"
-ebpf_config_menu '' "$net" >"$test_dir/menu" <<'EOF'
-s
-EOF
-contains 'firewall_area=1' "$test_dir/saved"
-contains "ebpf_interfaces=''" "$test_dir/saved"
-contains "ebpf_source_cidrs=''" "$test_dir/saved"
+    expect_saved 'firewall_area=3
+redir_mod=Ebpf
+redir_mod=Redir
+dns_mod=redir_host'
+    [ "$firewall_area:$redir_mod:$ebpf_interfaces:$ebpf_source_cidrs" = '3:Redir:docker0:172.17.0.0/16' ] || fail 'legacy mode switch lost the profile'
+)
+for legacy_scope in 4 5; do
+    (
+        : >"$CFG_PATH"
+        firewall_area=$legacy_scope ebpf_interfaces=docker0
+        if set_ebpf_mode "$net" >"$menu_output"; then fail 'activated a partial manual profile'; fi
+        [ ! -s "$CFG_PATH" ] && [ "$firewall_area" = "$legacy_scope" ] || fail 'failed activation reset a legacy scope'
+        ebpf_interfaces=
+        set_ebpf_mode "$net" >"$menu_output"
+        expect_saved 'firewall_area=1
+redir_mod=Ebpf'
+    )
+done
 
-: >"$test_dir/saved"
-redir_mod=Ebpf firewall_area=1
-ebpf_config_menu '' "$net" >"$test_dir/menu" <<'EOF'
+# The advanced editor remains reachable when detection fails. Cancel and failed
+# validation leave the draft private; a successful save does not activate eBPF.
+(
+    ip() { return 1; }
+    : >"$CFG_PATH"
+    set_redir_mod >"$menu_output" <<'EOF'
+a
+b
+4
+docker0
+s
+0
+7
+0
+0
+EOF
+    [ ! -s "$CFG_PATH" ] && [ -z "$ebpf_interfaces$ebpf_source_cidrs" ] && [ "$redir_mod" = Redir ] || fail 'invalid/canceled draft escaped the editor'
+
+    set_redir_mod >"$menu_output" <<'EOF'
+b
 4
 docker0
 5
 172.17.0.0/16
-8
-172.17.0.0/16=fake-ip,off
-9
-2
 s
+0
 EOF
-contains "ebpf_interfaces='docker0'" "$test_dir/saved"
-contains "ebpf_source_cidrs='172.17.0.0/16'" "$test_dir/saved"
-contains "ebpf_dns_profiles='172.17.0.0/16=fake-ip,off'" "$test_dir/saved"
-contains "ebpf_dns_ipv6='off'" "$test_dir/saved"
+    expect_saved "ebpf_interfaces='docker0'
+ebpf_source_cidrs='172.17.0.0/16'
+ebpf_cgroup_path=''
+ebpf_local_plane=tc"
+    [ "$redir_mod" = Redir ] || fail 'advanced save activated eBPF'
+    set_redir_mod >"$menu_output" <<'EOF'
+a
+0
+EOF
+    [ "$redir_mod:$firewall_area" = 'Ebpf:1' ] || fail 'direct activation ignored the saved manual profile'
+)
+
+# Scope applies directly in the legacy scope menu, updating only firewall_area.
+# Hybrid must still reject the local-only cgroup root behavior.
+(
+    redir_mod=Ebpf firewall_area=2 ebpf_local_plane=cgroup ebpf_cgroup_path=
+    ebpf_interfaces=docker0 ebpf_source_cidrs=172.17.0.0/16
+    ebpf_dns_profiles='172.17.0.0/16=fake-ip,off' ebpf_dns_ipv6=off
+    : >"$CFG_PATH"
+    set_redir_mod >"$menu_output" <<'EOF'
+7
+3
+0
+0
+EOF
+    [ ! -s "$CFG_PATH" ] && [ "$firewall_area" = 2 ] || fail 'invalid hybrid scope was saved'
+    ebpf_local_plane=tc
+    set_redir_mod >"$menu_output" <<'EOF'
+7
+3
+0
+0
+EOF
+    expect_saved 'firewall_area=3'
+    [ "$redir_mod:$firewall_area:$ebpf_dns_ipv6" = 'Ebpf:3:off' ] || fail 'scope changed mode or DNS'
+
+    : >"$CFG_PATH"
+    set_redir_mod >"$menu_output" <<'EOF'
+7
+4
+0
+0
+EOF
+    expect_saved 'firewall_area=4
+redir_mod='
+    [ "$ebpf_dns_ipv6" = off ] || fail 'leaving eBPF discarded DNS preferences'
+)
 
 printf 'eBPF LAN discovery tests passed\n'

@@ -22,8 +22,6 @@ gateway() {
             content_line "6) $GW_MENU_TS	\033[32m$ts_service\033[0m"
             content_line "7) $GW_MENU_WG	\033[32m$wg_service\033[0m"
         }
-        [ "$redir_mod" = Ebpf ] &&
-            content_line "8) $GW_EBPF_CONTROLLER	\033[32m${ebpf_controller_host:-127.0.0.1}:$db_port\033[0m"
         btm_box "" \
             "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT> " num
@@ -73,47 +71,11 @@ gateway() {
                 msg_alert "\033[33m$crashcore$GW_CORE_UNSUPPORTED\033[0m"
             fi
             ;;
-        8)
-            if [ "$redir_mod" = Ebpf ]; then set_ebpf_controller; else errornum; fi
-            ;;
         *)
             errornum
             ;;
         esac
     done
-}
-
-set_ebpf_controller() {
-    local address secret=''
-    . "$CRASHDIR/libs/controller.sh" || return 1
-    . "$CRASHDIR/libs/get_config.sh"
-    comp_box "$GW_EBPF_CONTROLLER" "$GW_EBPF_CONTROLLER_HELP" "$GW_EBPF_CONTROLLER_INPUT"
-    IFS= read -r -p "$COMMON_INPUT> " address || return 1
-    case "$address" in
-        '') return 0 ;;
-        0) address='' ;;
-        *)
-            if ! ebpf_controller_lan_host "$address"; then
-                msg_alert "$GW_EBPF_CONTROLLER_INVALID"
-                return 1
-            fi
-            if [ -z "$secret" ]; then
-                msg_alert "$GW_EBPF_CONTROLLER_SECRET_REQUIRED"
-                return 1
-            fi
-            if ! ebpf_controller_secret_valid "$secret"; then
-                msg_alert "$GW_EBPF_CONTROLLER_SECRET_INVALID"
-                return 1
-            fi
-            ;;
-    esac
-    setconfig ebpf_controller_host "$address" || return 1
-    ebpf_controller_host=$address
-    if [ -n "$address" ]; then
-        msg_alert "$GW_EBPF_CONTROLLER_RESTART" "http://$address:$db_port/ui/"
-    else
-        msg_alert "$GW_EBPF_CONTROLLER_RESTART"
-    fi
 }
 
 # 公网防火墙

@@ -122,60 +122,54 @@ for invalid in '' '0.0.0.0/0' 'fd00::/64' '192.168.50.0/33'; do
 done
 # The LAN menu reuses the panel's saved secret and never generates or saves one.
 (
-    mkdir -p "$CRASHDIR/menus"
-    for helper in check_cmd gen_base64 get_config set_config; do
-        cp "$root/scripts/libs/$helper.sh" "$CRASHDIR/libs/"
-    done
-    cp "$root/scripts/menus/check_port.sh" "$CRASHDIR/menus/"
-    GT_CFG_PATH="$work/gateway.cfg"
-    : >"$GT_CFG_PATH"
-    printf 'dns_proxy_server=\n' >"$CRASHDIR/configs/command.env"
+    cp "$root/scripts/libs/set_config.sh" "$CRASHDIR/libs/"
     cfg="$CRASHDIR/configs/ShellCrash.cfg"
     . "$CRASHDIR/libs/set_config.sh"
     load_lang() { . "$root/scripts/lang/chs/$1.lang"; }
     comp_box() { printf '%s\n' "$@"; }
+    top_box() { comp_box "$@"; }
     msg_alert() { printf '%s\n' "$@"; }
-    . "$root/scripts/menus/7_gateway.sh"
-    gen_random() { : >"$work/random-called"; return 1; }
-    printf 'ebpf_controller_host=\ndns_nameserver=1.1.1.1\n' >"$cfg"
+    btm_box() { comp_box "$@"; }
+    tui_choice() { printf '%s) %s\n' "$1" "$2"; }
+    line_break() { :; }
+    common_success() { :; }
+    common_failed() { exit 1; }
+    errornum() { printf 'unavailable\n'; }
+    CFG_PATH=$cfg
+    . "$root/scripts/menus/2_settings.sh"
+    printf 'secret=\nebpf_controller_host=\n' >"$cfg"
     cp "$cfg" "$work/config-before"
-    if set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
+    set_adv_config >"$work/menu" <<'EOF_ADDRESS'
+7
 192.168.50.1
+0
 EOF_ADDRESS
-    then
-        echo 'LAN panel accepted a missing secret' >&2
-        exit 1
-    fi
     cmp "$work/config-before" "$cfg"
-    grep -Fq '设置非空密码' "$work/menu"
+    grep -Fq '用本页选项 6 设置非空' "$work/menu"
     for existing in short 'ab.c!@#'; do
-        printf "secret='%s'\ndns_nameserver=1.1.1.1\n" "$existing" >"$cfg"
-        set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
+        printf "secret='%s'\nebpf_controller_host=\n" "$existing" >"$cfg"
+        set_adv_config >"$work/menu" <<'EOF_ADDRESS'
+7
 192.168.50.1
+0
 EOF_ADDRESS
         grep -qx 'ebpf_controller_host=192.168.50.1' "$cfg"
         grep -Fxq "secret='$existing'" "$cfg"
         grep -Fq 'http://192.168.50.1:9090/ui/' "$work/menu"
     done
-    setconfig secret ''
-    set_ebpf_controller >"$work/menu" <<'EOF_LOOPBACK'
+    set_adv_config >"$work/menu" <<'EOF_LOOPBACK'
+7
+0
 0
 EOF_LOOPBACK
     grep -qx 'ebpf_controller_host=' "$cfg"
-    grep -qx 'secret=' "$cfg"
-    [ ! -e "$work/random-called" ]
-
-    CFG_PATH=$cfg
-    . "$root/scripts/menus/2_settings.sh"
-    line_break() { :; }
-    common_success() { :; }
-    common_failed() { exit 1; }
+    grep -Fxq "secret='$existing'" "$cfg"
     printf 'secret=test_secret_0123456789\nebpf_controller_host=192.168.50.1\n' >"$cfg"
     cp "$cfg" "$work/config-before"
     printf '%s\n' 6 0 6 'trailing space ' 0 >"$work/adv-input"
     set_adv_config >"$work/menu" <"$work/adv-input"
     cmp "$work/config-before" "$cfg"
-    grep -Fq '局域网面板已配置' "$work/menu"
+    grep -Fq '局域网面板需要非空密码' "$work/menu"
     set_adv_config >"$work/menu" <<'EOF_ADV'
 6
 ab.c!@#
@@ -188,5 +182,10 @@ plain'$word with spaces
 0
 EOF_ADV
     ( . "$cfg"; [ "$secret" = "plain'\$word with spaces" ] )
+    redir_mod=Redir
+    cp "$cfg" "$work/config-before"
+    printf '%s\n' 7 0 | set_adv_config >"$work/menu"
+    cmp "$work/config-before" "$cfg"
+    if grep -Fq '面板监听地址' "$work/menu"; then exit 1; fi
 )
 printf 'eBPF controller LAN binding and firewall tests passed\n'

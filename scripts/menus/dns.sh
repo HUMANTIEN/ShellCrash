@@ -17,12 +17,6 @@ set_dns_mod() {
         tui_section "$DNS_MENU_TITLE"
         content_line "$DNS_CURRENT_MODE \033[36m$dns_mod\033[0m"
         content_line "\033[33m$DNS_RESTART_NOTICE\033[0m"
-        if [ "$redir_mod" = Ebpf ]; then
-            separator_line "-"
-            tui_choice d "$DNS_EBPF_POLICY"
-            sub_content_line "$DNS_EBPF_POLICY_HINT"
-            sub_content_line "$DNS_EBPF_PORT_HINT"
-        fi
         separator_line "-"
         tui_choice 1 "$DNS_SET_TO MIX: $DNS_MODE_MIX_DESC"
         tui_choice 2 "$DNS_SET_TO Route: $DNS_MODE_ROUTE_DESC"
@@ -35,6 +29,13 @@ set_dns_mod() {
             *) dns_scope_label=$DNS_HIJACK_ON ;;
         esac
         tui_choice c "$DNS_HIJACK_SWITCH: \033[36m$dns_scope_label\033[0m"
+        if [ "$redir_mod" = Ebpf ]; then
+            case "$firewall_area" in
+                1|3) tui_choice d "$DNS_PROFILES: \033[36m${ebpf_dns_profiles:-$COMMON_UNSET}\033[0m" ;;
+            esac
+            tui_choice e "$DNS_IPV6: \033[36m${ebpf_dns_ipv6:-$DNS_IPV6_DEFAULT}\033[0m"
+            sub_content_line "$DNS_EBPF_PORT_HINT"
+        fi
         content_line ""
         if [ "$dns_mod" = custom ]; then
             content_line "\033[33m$DNS_CUSTOM_NOTICE\033[0m"
@@ -43,7 +44,9 @@ set_dns_mod() {
             tui_choice 5 "$DNS_MENU_HOSTS: \033[36m$hosts_opt\033[0m $DNS_HOSTS_DESC"
             tui_choice 6 "$DNS_MENU_ECS: \033[36m$ecs_subnet\033[0m $DNS_ECS_DESC"
         fi
-        tui_choice 7 "$DNS_MENU_REDIR: \033[36m$dns_redir_port\033[0m $DNS_REDIR_PORT_DESC"
+        if [ "$redir_mod" != Ebpf ]; then
+            tui_choice 7 "$DNS_MENU_REDIR: \033[36m$dns_redir_port\033[0m $DNS_REDIR_PORT_DESC"
+        fi
         if [ "$dns_mod" != custom ]; then
             [ "$dns_mod" = "mix" ] &&
                 content_line "8) \033[33m$DNS_FAKEIP_MENU\033[0m"
@@ -54,7 +57,7 @@ set_dns_mod() {
         content_line ""
         content_line "0) $COMMON_BACK"
         separator_line "="
-        read -r -p "$COMMON_INPUT> " num
+        read -r -p "$COMMON_INPUT> " num || break
         case "$num" in
         "" | 0)
             break
@@ -97,8 +100,14 @@ set_dns_mod() {
             common_success
             ;;
         d)
+            case "$redir_mod:$firewall_area" in
+                Ebpf:1|Ebpf:3) dns_edit_ebpf_policy ebpf_dns_profiles ;;
+                *) errornum ;;
+            esac
+            ;;
+        e)
             if [ "$redir_mod" = Ebpf ]; then
-                . "$CRASHDIR"/menus/ebpf.sh && set_ebpf
+                dns_edit_ebpf_policy ebpf_dns_ipv6
             else
                 errornum
             fi
@@ -141,6 +150,10 @@ set_dns_mod() {
             esac
             ;;
         7)
+            if [ "$redir_mod" = Ebpf ]; then
+                msg_alert "$DNS_EBPF_PORT_HINT"
+                continue
+            fi
             while true; do
                 if [ "$dns_mod" = custom ]; then
                     comp_box "\033[33m$DNS_CUSTOM_REDIR_HINT\033[0m" \
@@ -195,6 +208,44 @@ set_dns_mod() {
             ;;
         esac
     done
+}
+
+dns_edit_ebpf_policy() {
+    local value validation_error profiles='' ipv6=''
+    case "$1" in
+        ebpf_dns_profiles)
+            comp_box "$DNS_PROFILES_HINT" "$DNS_POLICY_CORE"
+            IFS= read -r -p "$COMMON_INPUT> " value || return 0
+            profiles=$value
+            ;;
+        ebpf_dns_ipv6)
+            comp_box "$DNS_IPV6_HINT" "$DNS_POLICY_CORE" \
+                "1) $DNS_IPV6_DEFAULT" "2) off" "3) fake-ip" "0) $COMMON_BACK"
+            read -r -p "$COMMON_INPUT> " value || return 0
+            case "$value" in
+                1) value='' ;;
+                2) value=off ;;
+                3) value=fake-ip ;;
+                ''|0) return 0 ;;
+                *) errornum; return 0 ;;
+            esac
+            ipv6=$value
+            ;;
+    esac
+    . "$CRASHDIR/libs/ebpf_config.sh" || return 1
+    if validation_error=$(ebpf_validate_dns_policy "$profiles" "$ipv6" 2>&1); then
+        if setconfig "$1" "'$value'"; then
+            case "$1" in
+                ebpf_dns_profiles) ebpf_dns_profiles=$value ;;
+                ebpf_dns_ipv6) ebpf_dns_ipv6=$value ;;
+            esac
+            common_success
+        else
+            common_failed
+        fi
+    else
+        msg_alert -t 3 "\033[31m$validation_error\033[0m"
+    fi
 }
 
 fake_ip_filter() {

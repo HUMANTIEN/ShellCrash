@@ -10,18 +10,7 @@ ebpf_validate_config() (
         1|2|3) ;;
         *) ebpf_config_error '仅支持共享、本机或混合代理范围'; exit 1 ;;
     esac
-    case "${ebpf_dns_ipv6:-}" in
-        ''|off|fake-ip) ;;
-        *) ebpf_config_error 'AAAA 策略必须为 off 或 fake-ip'; exit 1 ;;
-    esac
-    set -f
-    for policy in ${ebpf_dns_profiles:-}; do
-        case "${policy#*=}" in
-            real-ip,off|real-ip,fake-ip|fake-ip,off|fake-ip,fake-ip) ;;
-            *) ebpf_config_error "无效的 DNS 策略: $policy（格式 CIDR=real-ip|fake-ip,off|fake-ip）"; exit 1 ;;
-        esac
-        ebpf_validate_cidrs "${policy%%=*}" || exit 1
-    done
+    ebpf_validate_dns_policy "${ebpf_dns_profiles:-}" "${ebpf_dns_ipv6:-}" || exit 1
     case "${ebpf_local_plane:-tc}" in
         tc|cgroup) ;;
         *) ebpf_config_error '本机数据平面必须为 tc 或 cgroup'; exit 1 ;;
@@ -63,6 +52,21 @@ ebpf_validate_config() (
     [ "$#" -gt 0 ] || { ebpf_config_error '必须指定下游源地址 CIDR'; exit 1; }
     # Validate disabled-IPv6 entries too: the core ignores disabled scopes.
     ebpf_validate_cidrs "$@"
+)
+
+ebpf_validate_dns_policy() (
+    case "$2" in
+        ''|off|fake-ip) ;;
+        *) printf '%s\n' 'eBPF: AAAA 策略必须为 off 或 fake-ip' >&2; exit 1 ;;
+    esac
+    set -f
+    for policy in $1; do
+        case "$policy" in
+            *=real-ip,off|*=real-ip,fake-ip|*=fake-ip,off|*=fake-ip,fake-ip) ;;
+            *) printf '%s\n' "eBPF: 无效的 DNS 策略: $policy（格式 CIDR=real-ip|fake-ip,off|fake-ip）" >&2; exit 1 ;;
+        esac
+        ebpf_validate_cidrs "${policy%=*}" || exit 1
+    done
 )
 
 ebpf_validate_cidrs() {

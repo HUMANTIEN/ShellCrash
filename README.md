@@ -56,8 +56,8 @@ Import a valid Mihomo configuration or subscription before enabling eBPF below. 
 
 The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and bypass modes are unchanged.
 
-1. Select Meta in core management, then **Settings → Routing mode → eBPF**. Choose shared LAN/container traffic, local traffic, or both.
-2. Shared/hybrid mode detects the LAN interface and its directly connected source prefixes by default. A successful first detection selects shared-only mode. It prefers OpenWrt's `lan` device, then an identifiable LAN bridge or an unambiguous Ethernet link. A LAN sharing its uplink is marked as a one-arm candidate; detection does not change client gateways. If detection is ambiguous, set both the lists in options `4` and `5`, or press `a` to restore auto. Example: interfaces `br-lan docker0`, sources `192.168.1.0/24 172.17.0.0/16`. Container bridges are manual. Only forwarded TCP/UDP matching the ingress interface and source network is intercepted.
+1. Select Meta in core management, then select eBPF under **Settings → Routing mode**. Use **Set Routing Hijack Scope (7)** on that page to choose LAN/container traffic, local traffic, or both.
+2. Shared/hybrid mode detects the LAN interface and its directly connected source prefixes by default. It prefers OpenWrt's `lan` device, then an identifiable LAN bridge or an unambiguous Ethernet link. Detection does not change client gateways. If detection is ambiguous, or you need a container bridge, use **Routing mode → Advanced settings** and set both interfaces and source CIDRs. Example: interfaces `br-lan docker0`, sources `192.168.1.0/24 172.17.0.0/16`. Only forwarded TCP/UDP matching the ingress interface and source network is intercepted.
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 
@@ -71,7 +71,7 @@ Requires Linux/Android root, kernel BPF support, network capabilities and suffic
 
 No legacy transparent iptables/nftables, MAC/port filters, CN IP kernel bypass or VM interception rules are installed in this mode. Mihomo still evaluates routing rules, with private destinations bypassed by default. The mixed and DNS services remain loopback-only.
 
-For LAN control, enter the router's private IPv4 in **Access and control → eBPF LAN dashboard and API**, and restart. The dashboard and API bind only to that address and reuse the existing panel secret. If none is set, use **Settings (2) → Custom Ports and Secrets (6) → Set Web Panel Password (6)**. The secret cannot contain control characters or end in a space. Open `http://<side-router-LAN-IP>:<dashboard-port>/ui/`. With LAN access disabled, SSH tunneling remains available, for example `ssh -L 9999:127.0.0.1:9999 root@<device>`. Explicit ordinary custom listeners remain user-managed; additional transparent listeners are rejected.
+**Dashboard:** Manage the dashboard port (5), secret (6), and listen address (7) on the same **Settings (2) → Custom Ports and Secrets (6)** page. For LAN access, enter the router's private IPv4 and reuse the existing panel secret. The secret must be non-empty and cannot contain control characters or end in a space. Restart and open `http://<side-router-LAN-IP>:<dashboard-port>/ui/`. With LAN access disabled, SSH tunneling remains available, for example `ssh -L 9999:127.0.0.1:9999 root@<device>`. Explicit ordinary custom listeners remain user-managed; additional transparent listeners are rejected.
 
 Stop the service or select another routing mode and restart to return to the ordinary core and firewall path. Mihomo cleans up its eBPF attachments, routes and temporary shared-interface ARP announcement settings.
 
@@ -111,13 +111,13 @@ Disabling DNS override is not the same as disabling traffic DNS hijacking. Use `
 
 ### Per-subnet eBPF DNS and AAAA protection
 
-In **Settings → Routing mode → eBPF**, option `8` accepts space-separated `CIDR=A-policy,AAAA-policy` entries, for example:
+In **Settings → DNS settings**, option `d` accepts space-separated `CIDR=A-policy,AAAA-policy` entries, for example:
 
 ```text
 172.17.0.0/16=fake-ip,off 172.17.2.0/24=real-ip,fake-ip
 ```
 
-The `/16` receives synthetic A and no AAAA; the more specific `/24` receives real A and may receive synthetic AAAA. Profiles only affect DNS already intercepted on selected downstream interfaces and source networks. Option `9` sets the default AAAA policy for intercepted queries. With source profiles but no explicit default, unmatched downstream queries receive no AAAA.
+The `/16` receives synthetic A and no AAAA; the more specific `/24` receives real A and may receive synthetic AAAA. Profiles only affect DNS already intercepted on selected downstream interfaces and source networks. Option `e` on the same page sets the default AAAA policy for intercepted queries. With source profiles but no explicit default, unmatched downstream queries receive no AAAA.
 
 Protected `fake-ip` AAAA requires upstream A and AAAA answers, DNS IPv6 and a `fake-ip-range6` pool, an active IPv6 eBPF data path, and a usable kernel IPv6 egress route. Otherwise it returns no AAAA, never a real IPv6 address. A kernel route does not establish Internet reachability. Protected answers also suppress HTTPS/SVCB address hints; the policy does not cover bypassed DNS, DoH/DoT, or direct IPv6 connections.
 

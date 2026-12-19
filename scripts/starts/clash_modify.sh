@@ -477,7 +477,7 @@ modify_yaml() {
         if [ -n "${ebpf_controller_host:-}" ]; then
             . "$CRASHDIR/libs/controller.sh" || return 1
             if ! ebpf_controller_lan_host "$ebpf_controller_host"; then
-                logger 'eBPF: 面板地址必须是本机当前持有的私有 IPv4 地址；请在「访问与控制」更新地址或关闭 LAN 访问。' 31
+                logger 'eBPF: 面板地址必须是本机当前持有的私有 IPv4 地址；请在「功能设置 → 自定义端口及密钥 → 面板监听地址」修改。' 31
                 return 1
             fi
             if ! ebpf_controller_secret_valid "$secret"; then

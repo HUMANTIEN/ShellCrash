@@ -1,9 +1,13 @@
 #=====DNS主菜单=====
 DNS_MENU_TITLE="DNS 设置"
 DNS_CURRENT_MODE="当前 DNS 运行模式："
-DNS_EBPF_POLICY="eBPF DNS 策略（路由设置）"
-DNS_EBPF_POLICY_HINT="为已劫持的 DNS 设置下行来源策略与默认 AAAA 策略。"
-DNS_EBPF_PORT_HINT="eBPF 将劫持的 53 端口流量交给核心 DNS，不使用下方的劫持端口。"
+DNS_PROFILES="下游 DNS 按来源策略"
+DNS_PROFILES_HINT="用空格分隔，如 172.17.0.0/16=fake-ip,off 172.17.2.0/24=real-ip,fake-ip。第一项是 A，第二项是 AAAA。直接回车清空；最具体网段优先，仅对已劫持的 DNS 生效。"
+DNS_IPV6="受劫持 DNS 的默认 AAAA 策略"
+DNS_IPV6_DEFAULT="沿用核心（设有来源策略时，未匹配的下游 AAAA 默认关闭）"
+DNS_IPV6_HINT="off 不返回 AAAA；fake-ip 仅在上游提供 A 与 AAAA 且 IPv6 代理路径可用时返回 Fake-IP，否则返回空记录。"
+DNS_POLICY_CORE="此选项需要支持 ebpf_dns_policy 的 Mihomo 专用核心；旧内核不会静默忽略。"
+DNS_EBPF_PORT_HINT="eBPF 将 53 端口的劫持流量直接交给核心 DNS，无需设置转发端口。"
 DNS_RESTART_NOTICE="切换模式后需要手动重启服务以生效！"
 
 DNS_MODE_MIX_DESC="CN域名DIRECT-DNS，其它fake-ip"
