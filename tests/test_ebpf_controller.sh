@@ -30,4 +30,27 @@ touch "$TMPDIR/ebpf-started"
 rm -f "$TMPDIR/ebpf-controller.secret"
 ! controller_is_lan
 [ "$(controller_url /ui/)" = 'http://127.0.0.1:9090/ui/' ]
-printf 'eBPF controller LAN binding tests passed\n'
+
+# The generated Clash config must expose only the controller, never the proxy
+# listeners, when LAN dashboard access is enabled.
+mkdir -p "$work/config"
+TMPDIR="$work/run"
+CRASHDIR="$work/install"
+BINDIR="$TMPDIR"
+redir_mod=Ebpf
+mix_port=7890
+redir_port=7892
+tproxy_port=7893
+db_port=9090
+secret="$secret"
+ebpf_controller_host=192.168.50.1
+authentication=''
+generate_set_and_hosts_yaml() { :; }
+. "$root/scripts/starts/clash_modify.sh"
+generate_set_and_hosts_yaml || :
+[ "$(awk -F': ' '/^external-controller:/ {print $2}' "$TMPDIR/set.yaml")" = '192.168.50.1:9090' ]
+grep -q '^secret: '\''test_secret_0123456789'\''$' "$TMPDIR/set.yaml"
+grep -q '^bind-address: 127.0.0.1$' "$TMPDIR/set.yaml"
+grep -q '^mixed-port: 7890$' "$TMPDIR/set.yaml"
+
+printf 'eBPF controller LAN binding tests passed\\n'

@@ -22,6 +22,8 @@ gateway() {
             content_line "6) $GW_MENU_TS	\033[32m$ts_service\033[0m"
             content_line "7) $GW_MENU_WG	\033[32m$wg_service\033[0m"
         }
+        [ "$redir_mod" = Ebpf ] &&
+            content_line "8) $GW_EBPF_CONTROLLER	\033[32m${ebpf_controller_host:-127.0.0.1}:$db_port\033[0m"
         btm_box "" \
             "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT> " num

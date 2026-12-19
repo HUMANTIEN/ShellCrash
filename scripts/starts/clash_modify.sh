@@ -111,7 +111,9 @@ generate_set_and_hosts_yaml() {
         set_bind='bind-address: 127.0.0.1'
         set_controller="127.0.0.1:$db_port"
         if [ -n "${ebpf_controller_host:-}" ]; then
-            set_bind="bind-address: $ebpf_controller_host"
+            # Keep proxy listeners loopback-only. The controller endpoint is
+            # opened independently below; setting bind-address here would also
+            # expose the mixed proxy port to the whole LAN.
             set_controller="$ebpf_controller_host:$db_port"
             set_secret="'$secret'"
         fi
