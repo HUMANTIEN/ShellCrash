@@ -106,9 +106,9 @@ set_udp_buffer_limit
 if [ "$redir_mod" = Ebpf ]; then
     . "$CRASHDIR"/libs/ebpf_config.sh
     . "$CRASHDIR"/libs/ebpf_core.sh
-    . "$CRASHDIR"/libs/ebpf_openwrt.sh
+    . "$CRASHDIR"/libs/ebpf_dependencies.sh
     . "$CRASHDIR"/libs/ebpf_runtime.sh
-    ebpf_validate_config && ebpf_openwrt_prepare && ebpf_preflight || exit 1
+    ebpf_validate_config && ebpf_dependencies_prepare && ebpf_preflight || exit 1
     rm -f "$TMPDIR"/ebpf.status "$TMPDIR"/ebpf-start.log
 fi
 #检查内核配置文件

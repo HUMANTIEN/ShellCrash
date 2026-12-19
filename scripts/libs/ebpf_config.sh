@@ -106,7 +106,7 @@ ebpf_validate_cidrs() {
 # YAML. Complex listener/override forms are rejected rather than guessed at.
 # The existing ShellCrash heading merger only understands block sections.
 ebpf_extract_yaml() {
-    awk -v override="$2" -v listeners="$TMPDIR/listeners.yaml" -v mix="$mix_port" -v db="$db_port" '
+    awk -v override="$2" -v narrow_dns="${3:-0}" -v listeners="$TMPDIR/listeners.yaml" -v mix="$mix_port" -v db="$db_port" '
         function fail(msg) { print "eBPF: " FILENAME ":" FNR ": " msg > "/dev/stderr"; bad=1; exit 1 }
         function trim(s) { sub(/^[ \t]+/,"",s); sub(/[ \t]+$/,"",s); return s }
         function scalar(s, q) {
@@ -234,7 +234,12 @@ ebpf_extract_yaml() {
                     if(section=="dns" && k=="listen") {
                         if(dns_listen++) fail("duplicate DNS listen")
                         v=scalar(v)
-                        if(v!="" && v!~/^(127\.0\.0\.1|\[::1\]):[0-9]+$/) fail("DNS listen must be loopback")
+                        if(v!="" && v!~/^(127\.0\.0\.1|\[::1\]):[0-9]+$/) {
+                            if(narrow_dns && v~/^(:|0\.0\.0\.0:|\[::\]:|\*:)[0-9]+$/) {
+                                sub(/^.*:/,"",v)
+                                $0=substr($0,1,indent) "listen: 127.0.0.1:" v
+                            } else fail("DNS listen must be loopback")
+                        }
                     }
                 } else if(childkey=="listen" || childkey=="enable") fail("ambiguous " section " scalar")
             } else if(drop) fail("ambiguous override value")

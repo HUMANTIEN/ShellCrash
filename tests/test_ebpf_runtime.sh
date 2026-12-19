@@ -47,7 +47,17 @@ rm -f "$TMPDIR/ebpf.status"
 # The true core listener log, not generic controller or process readiness.
 # A POSIX FIFO is required on the target Linux system.
 if [ "$(uname -s)" = Linux ]; then
-    sh "$CRASHDIR/starts/core_launch.sh" sh -c 'echo "controller active"; echo "EBPF[shellcrash-ebpf] proxy listening at: 127.0.0.1:9999"; sleep 5' &
+    # Systemd and OpenRC launch the wrapper without arguments; it must read the
+    # configured command and retain the PID/attach result across exec.
+    cat > "$TMPDIR/test-core" <<'EOF'
+#!/bin/sh
+echo 'controller active'
+echo 'EBPF[shellcrash-ebpf] proxy listening at: 127.0.0.1:9999'
+sleep 5
+EOF
+    chmod +x "$TMPDIR/test-core"
+    printf 'COMMAND="sh %s/starts/core_launch.sh %s/test-core"\n' "$CRASHDIR" "$TMPDIR" > "$CRASHDIR/configs/command.env"
+    sh "$CRASHDIR/starts/core_launch.sh" &
     core_pid=$!
     ebpf_wait_ready
     [ "$(cat "$TMPDIR/ebpf.status")" = "ready $core_pid" ]

@@ -5,15 +5,17 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 . "$repo/scripts/libs/ebpf_core.sh"
-. "$repo/scripts/libs/ebpf_openwrt.sh"
+. "$repo/scripts/libs/ebpf_dependencies.sh"
 
 # The fake PATH contains no real package manager, module loader or userspace tools.
 TEST_GREP=$(command -v grep)
 TEST_GZIP=$(command -v gzip)
 TEST_MKDIR=$(command -v mkdir)
 TEST_CP=$(command -v cp)
+TEST_AWK=$(command -v awk)
+TEST_SHA256SUM=$(command -v sha256sum)
 TEST_ROOT="$work/firmware"
-export TEST_ROOT TEST_ARCH TEST_FAILURE TEST_GREP TEST_GZIP TEST_MKDIR TEST_CP
+export TEST_ROOT TEST_ARCH TEST_FAILURE TEST_GREP TEST_GZIP TEST_MKDIR TEST_CP TEST_AWK TEST_SHA256SUM
 TEST_ROOT_BIN="$TEST_ROOT/bin"
 CRASHDIR="$work/crash"
 
@@ -22,6 +24,8 @@ cat >"$work/fixture" <<'EOF'
 case "${0##*/}" in
     grep) exec "$TEST_GREP" "$@" ;;
     gzip) exec "$TEST_GZIP" "$@" ;;
+    awk) exec "$TEST_AWK" "$@" ;;
+    sha256sum) exec "$TEST_SHA256SUM" "$@" ;;
     uname)
         case "$1" in
             -r) echo '6.6.99-test' ;;
@@ -84,14 +88,14 @@ fixture() {
     : > "$TEST_ROOT/transactions"
     : > "$TEST_ROOT/probes"
     echo 'manual core' > "$CRASHDIR/CrashCore.ebpf"
-    commands grep gzip uname apk opkg modprobe
+    commands grep gzip uname apk opkg modprobe awk sha256sum
     firewall_area=2
     ebpf_local_plane=cgroup
     TEST_ARCH=aarch64
     TEST_FAILURE=
 }
 
-prepare() { PATH="$TEST_ROOT_BIN" ebpf_openwrt_prepare "$TEST_ROOT"; }
+prepare() { PATH="$TEST_ROOT_BIN" ebpf_dependencies_prepare "$TEST_ROOT"; }
 fail_prepare() {
     if prepare; then echo 'unexpected successful OpenWrt preparation' >&2; exit 1; fi
 }
@@ -143,6 +147,7 @@ firewall_area=3
 mkdir "$TEST_ROOT/sys/module/cls_bpf"
 : > "$TEST_ROOT/lib/apk/db/installed"
 : > "$TEST_ROOT/usr/lib/opkg/status"
+printf '%s\n' 'ID=alpine' > "$TEST_ROOT/etc/os-release"
 prepare
 expect_transactions 'apk --version
 apk update
@@ -167,6 +172,29 @@ prepare
 expect_transactions 'opkg --version
 opkg update
 opkg install ip-tiny binutils ca-bundle curl'
+
+# A verified stale managed binary requires the same HTTPS dependencies as a
+# first install. Current and modified binaries must not trigger an upgrade.
+fixture
+commands ip strings
+: > "$TEST_ROOT/lib/apk/db/installed"
+checksum=$(ebpf_core_digest "$CRASHDIR/CrashCore.ebpf")
+printf '%s %s\n' ebpf-core-03739401357a "$checksum" > "$CRASHDIR/.ebpf-core-release"
+prepare
+expect_transactions 'apk --version
+apk update
+apk add ca-bundle curl'
+
+fixture
+commands ip strings
+: > "$TEST_ROOT/lib/apk/db/installed"
+printf '%s %s\n' "$EBPF_CORE_RELEASE" "$checksum" > "$CRASHDIR/.ebpf-core-release"
+prepare
+expect_transactions ''
+printf '%s %s\n' ebpf-core-03739401357a "$checksum" > "$CRASHDIR/.ebpf-core-release"
+echo 'modified' >> "$CRASHDIR/CrashCore.ebpf"
+prepare
+expect_transactions ''
 
 # A stale APK database with no command must not hide a usable opkg installation.
 # Local TC uses sched modules but not veth; existing download tools are sufficient.

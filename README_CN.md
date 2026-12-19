@@ -57,15 +57,19 @@ wget -O /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
 3. 本机默认使用 TC（仅默认出口的本机流量，不接管转发包）；可改用 cgroup v2。混合模式选择 cgroup 时必须指定不包含桥接容器的非根 cgroup 路径，避免容器 socket 在到达桥接接口前被重定向。
 4. 保存并重启 ShellCrash。启动状态会检查实际 eBPF 入站就绪日志，失败不会回退到另一种透明代理。诊断文件为运行目录下的 `ebpf-start.log`；配置检测失败可查看 `error.yaml`。
 
-**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a)下载对应架构的专用核心，并在解压前校验压缩包的 SHA-256。手动放置的专用核心优先使用，不会被覆盖；普通核心不受影响。其他系统或架构以及离线安装需手动将兼容的 `CrashCore.ebpf` 放入安装目录。也可从 Actions 的 **Build eBPF core** 下载 Linux amd64/arm64 构建产物（校验 `CrashCore.ebpf.sha256`），或从 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 自行编译 `with_gvisor,with_ebpf` 版本并保留 Go 构建信息。如果 `-v` 未显示 eBPF 标签，设备需要 `strings` 或 Go 来检查该标签。
+**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-52d9b6b12082)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
 
-**OpenWrt 依赖：** 在 OpenWrt 及其衍生系统上，启动时会检测 `apk` 或 `opkg`，从已配置的软件源安装缺失的 eBPF 依赖。已有可用的 `ip` 会直接复用。此过程不会升级固件或更换正在运行的系统内核，软件源必须提供与当前内核兼容的包。IPv4 混合模式已在 ImmortalWrt 上实测；其他平台不走 OpenWrt 的软件包安装流程。
+其他系统或架构以及离线安装需手动将兼容的 `CrashCore.ebpf` 放入安装目录。也可从 Actions 的 **Build eBPF core** 下载 Linux amd64/arm64 构建产物（校验 `CrashCore.ebpf.sha256`），或从 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 自行编译 `with_gvisor,with_ebpf` 版本并保留 Go 构建信息。自动下载需要 `curl`、CA 证书、`gzip`、`sha256sum` 和用于检查构建标签的 `strings` 或 Go。
+
+**Linux 依赖：** OpenWrt 及衍生系统自动识别 `apk` / `opkg`；Debian、Ubuntu 使用 APT，Alpine 使用 APK。仅补齐缺失依赖，不升级固件或系统内核。Debian/Ubuntu 仅安装与正在运行的内核精确匹配、实际包含缺失模块的独立模块包；发行版内核自带模块缺失、容器权限不足等情况会提示在宿主机修复。其他发行版需自行准备依赖。ImmortalWrt 已实测，Debian/Ubuntu/Alpine 的包管理流程与服务启动兼容性有回归测试，尚未在三者实机验证。
 
 需要 Linux/Android root、系统内核的 BPF 支持、相应网络权限及 memlock。TC 需要 BPF 分类器（`CONFIG_NET_CLS_BPF`），cgroup 数据路径需要 cgroup v2 与 cgroup BPF。实际支持情况取决于设备内核及 SELinux/容器权限。LAN/容器的原有路由、转发、NAT 及安全策略仍由系统管理。IPv6 使用现有 IPv6 代理开关；DNS 使用核心 DNS 流程并遵守源网段策略，关闭 DNS 劫持时不接管 53 端口。
 
 此模式不添加 ShellCrash 的 iptables/nftables 透明代理规则、传统 MAC/端口过滤、CN IP 内核绕过或虚拟机劫持规则；域名/规则分流仍由 mihomo 执行。默认绕过私有目标地址。为避免没有旧防火墙保护时公开管理端口，内置混合端口、DNS 及控制器仅监听本机。可使用 SSH 端口转发访问面板，例如 `ssh -L 9999:127.0.0.1:9999 root@<设备地址>`（按实际面板端口调整）。自定义普通入站的监听地址和防火墙由用户管理；禁止同时配置其他透明代理入站。
 
-停止服务或切换回原有路由模式后重启，mihomo 负责解除其 eBPF 挂载及路由，原有内核和转发方式恢复使用。
+停止服务或切换回原有路由模式后重启，mihomo 负责解除 eBPF 挂载及路由，并恢复共享接口运行期间临时调整的 ARP 公告设置，原有内核和转发方式恢复使用。
+
+**旁路由：** 将 LAN 客户端网关与 DNS 指向旁路由的 LAN 地址，DNS 端口为 53（无需把核心 1053 端口开放给 LAN），选择仅 LAN/容器或混合模式并填写实际入站接口及源 CIDR。开启下游 DNS 劫持后，选中客户端到旁路由地址的 TCP/UDP 53 查询同样进入核心的 DNS 分流。未选中客户端继续使用系统原有 DNS。
 
 **手动安装核心（可选）：** 适用于预下载、离线安装或自定义编译。将以下命令在有网络的 Linux 设备上执行：
 
@@ -78,7 +82,7 @@ wget -O /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
     *) echo '没有对应的预编译核心' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-52d9b6b12082'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"
@@ -88,13 +92,13 @@ wget -O /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
 )
 ```
 
-将文件复制到实际 ShellCrash 安装目录（`$CRASHDIR/CrashCore.ebpf`），不要替换普通核心。跨架构预下载时手动选择目标架构的资产。独立运行及源码编译见 [mihomo Fork](https://github.com/HUMANTIEN/mihomo)。
+将文件复制到实际 ShellCrash 安装目录（`$CRASHDIR/CrashCore.ebpf`），不要替换普通核心。若要将手动安装的核心切回自动管理，请停止 ShellCrash，将专用核心及已有的 `.ebpf-core-release` 记录移至备份目录，再以 eBPF 模式启动。跨架构预下载时手动选择目标架构的资产。独立运行及源码编译见 [mihomo Fork](https://github.com/HUMANTIEN/mihomo)。
 
 ### 使用配置文件 DNS（关闭 DNS 覆写）
 
 在 **功能设置 → DNS 设置** 选择 `b) 使用配置文件 DNS（关闭 DNS 覆写）`，保存后重启。ShellCrash 保留配置中的 DNS 设置，不再生成 MIX、Route 或 Redir 模式的 DNS 配置。切回原模式即可恢复 DNS 自动生成。
 
-关闭覆写不等于关闭 DNS 流量劫持。通过同一菜单的 `c) DNS 流量劫持` 选择同时劫持、关闭、不劫持本机或仅劫持本机，这不会改变普通流量的代理范围。传统防火墙模式下须确保 DNS 劫持端口（菜单 `7`）对应实际可用的 DNS 服务；eBPF 模式使用核心内部 DNS 解析器（无需 DNS 监听端口），且自定义 DNS 监听地址不能暴露到局域网或公网。若配置未启用 DNS，又不使用第三方 DNS 服务，请关闭 DNS 劫持。使用自定义 Fake-IP 范围时，传统模式中的常用端口限制和 CN IP 绕过设置可能影响流量接管，请按配置调整。
+关闭覆写不等于关闭 DNS 流量劫持。通过同一菜单的 `c) DNS 流量劫持` 选择同时劫持、关闭、不劫持本机或仅劫持本机，这不会改变普通流量的代理范围。传统防火墙模式下须确保 DNS 劫持端口（菜单 `7`）对应实际可用的 DNS 服务；eBPF 模式使用核心内部 DNS 解析器（无需 DNS 监听端口）。订阅内 DNS 的通配监听地址会在生成配置中收窄到回环，端口与其他 DNS 设置保留；显式自定义覆写仍不允许非回环监听。若配置未启用 DNS，又不使用第三方 DNS 服务，请关闭 DNS 劫持。使用自定义 Fake-IP 范围时，传统模式中的常用端口限制和 CN IP 绕过设置可能影响流量接管，请按配置调整。
 
 
 ### eBPF 容器 DNS 策略与 AAAA 保护
@@ -109,7 +113,7 @@ wget -O /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
 
 `fake-ip` AAAA 仅在上游确认域名同时有 A 和 AAAA、DNS 配置已启用 IPv6 和 `fake-ip-range6`、eBPF IPv6 接管就绪且内核有可用 IPv6 出口路由时返回合成地址；否则返回无 AAAA 记录，不回退真实 IPv6。内核路由不等于公网可达。保护也会过滤 HTTPS/SVCB 地址提示，但不覆盖未接管的 DNS、DoH/DoT 或应用直接连接公网 IPv6。
 
-此功能需要 `CrashCore.ebpf -v` 显示 `ebpf_dns_policy`。旧专用核心仍可使用原有模式，但不能执行新策略；请从带该功能的 [mihomo Fork](https://github.com/HUMANTIEN/mihomo/tree/Alpha) 构建兼容核心并安装到 `$CRASHDIR/CrashCore.ebpf`。
+此功能需要 `CrashCore.ebpf -v` 显示 `ebpf_dns_policy`。自动管理的核心按上述流程升级。旧的自定义核心仍可使用原有模式，但启用新策略前必须手动更新或切回自动管理的核心。
 
 ## :computer: 设备支持
 

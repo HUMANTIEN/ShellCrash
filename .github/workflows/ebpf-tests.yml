@@ -23,7 +23,7 @@ jobs:
           for script in scripts/libs/ebpf_*.sh scripts/libs/core_tools.sh scripts/starts/core_launch.sh scripts/starts/bfstart.sh scripts/starts/afstart.sh scripts/starts/clash_modify.sh scripts/starts/check_core.sh scripts/starts/clash_check.sh scripts/starts/fw_start.sh scripts/starts/fw_stop.sh scripts/starts/shellcrash.procd scripts/starts/shellcrash.openrc scripts/menus/ebpf.sh scripts/menus/2_settings.sh scripts/init.sh scripts/start.sh; do
             sh -n "$script"
           done
-      - name: Verify eBPF configuration, core selection, OpenWrt dependencies and lifecycle
+      - name: Verify eBPF configuration, core selection, Linux dependencies and lifecycle
         run: |
           sh tests/test_ebpf_config.sh
           sh tests/test_dns_config.sh
@@ -31,5 +31,7 @@ jobs:
           sh tests/test_fw_nftables_ipv6.sh
           sh tests/test_ebpf_core.sh
           sh tests/test_ebpf_openwrt.sh
+          sh tests/test_ebpf_linux_dependencies.sh
           sh tests/test_ebpf_runtime.sh
+          sh tests/test_ebpf_openrc.sh
           sh tests/clash_geodata.sh

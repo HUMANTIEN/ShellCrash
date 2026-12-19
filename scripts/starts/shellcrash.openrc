@@ -4,10 +4,8 @@
 name="shellcrash"
 description="Custom proxy service for ShellCrash"
 #获取目录
-CRASHDIR=$(cat /etc/profile | grep CRASHDIR | awk -F "\"" '{print $2}')
-[ -z "$CRASHDIR" ] && CRASHDIR=$(cat ~/.bashrc | grep CRASHDIR | awk -F "\"" '{print $2}')
+CRASHDIR="/etc/ShellCrash"
 . "${CRASHDIR}"/configs/directories.env #加载启动目录
-. "${CRASHDIR}"/configs/command.env #加载启动命令
 
 # PID 文件
 pidfile="/run/shellcrash.pid"
@@ -18,6 +16,7 @@ depend() {
 }
 
 start() {
+    local ret runuser
     ebegin "Starting ShellCrash service"
 
     # 如果 firewal_area=5 则运行主旁转发脚本
@@ -27,13 +26,6 @@ start() {
         return
     fi
 	
-    # 确定运行用户：shellcrash 或 root
-    if grep -q 'shellcrash:x:0:7890' /etc/passwd; then
-        runuser="shellcrash"
-    else
-        runuser="root"
-    fi
-
     # 必要文件检测
     "$CRASHDIR"/starts/bfstart.sh
     if [ "$?" != "0" ]; then
@@ -41,31 +33,55 @@ start() {
         return 1
     fi
 
-    # 启动主程序（自动守护 + 自动重启）
+    # bfstart may create the dedicated user.
+    if grep -q 'shellcrash:x:0:7890' /etc/passwd; then
+        runuser="shellcrash"
+    else
+        runuser="root"
+    fi
+
+    # bfstart may have changed the configured core command; read it at launch.
     supervise-daemon "${name}" \
         --pidfile "${pidfile}" \
         --user "${runuser}" \
         --respawn-max 0 \
         --respawn-delay 3 \
-        --start ${COMMAND%% *} -- ${COMMAND#* }
+        --start /bin/sh -- "$CRASHDIR/starts/core_launch.sh"
 
     ret=$?
-    eend $ret
-    [ $ret -ne 0 ] && return
+    if [ "$ret" -ne 0 ]; then
+        eend "$ret" "Core start failed"
+        return "$ret"
+    fi
 
-    # 启动后操作
+    # eBPF must report an unsuccessful attach as a failed service start.
+    if grep -q '^redir_mod=Ebpf$' "$CRASHDIR/configs/ShellCrash.cfg"; then
+        "$CRASHDIR"/starts/afstart.sh --openrc
+        ret=$?
+        if [ "$ret" -ne 0 ]; then
+            stop
+        fi
+        eend "$ret"
+        return "$ret"
+    fi
+    eend 0
     "$CRASHDIR"/starts/afstart.sh &
 }
 
 stop() {
+    local ret
     ebegin "Stopping ShellCrash service"
 
     # 停止后台进程
-    start-stop-daemon --stop \
-        --pidfile "${pidfile}" \
-        --retry 5
-
-    rm -f "${pidfile}"
+    if [ -f "$pidfile" ]; then
+        supervise-daemon "${name}" --stop --pidfile "${pidfile}" --retry 5
+        ret=$?
+        if [ "$ret" -ne 0 ]; then
+            eend "$ret" "Core stop failed"
+            return "$ret"
+        fi
+        rm -f "${pidfile}"
+    fi
 
     # 清理 firewall、proxy
     "$CRASHDIR"/starts/fw_stop.sh

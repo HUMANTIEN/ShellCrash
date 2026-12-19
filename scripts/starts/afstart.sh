@@ -27,10 +27,14 @@ if [ "$redir_mod" = Ebpf ]; then
         touch "$CRASHDIR"/.start_error
         logger "eBPF 入站启动失败，请检查 $TMPDIR/ebpf-start.log" 31
         # 不重试启动或切换到其他透明代理模式；让核心正常清理 BPF 和路由。
-        if [ "$(cat /proc/1/comm)" != systemd ] || [ "$start_old" = ON ]; then
-            "$CRASHDIR"/start.sh stop >/dev/null 2>&1
+        # OpenRC's synchronous start hook stops its supervisor itself, avoiding
+        # a recursive rc-service stop under the start lock or a respawn race.
+        if [ "$1" != --openrc ]; then
+            if [ "$(cat /proc/1/comm)" != systemd ] || [ "$start_old" = ON ]; then
+                "$CRASHDIR"/start.sh stop >/dev/null 2>&1
+            fi
+            killall -TERM CrashCore 2>/dev/null
         fi
-        killall -TERM CrashCore 2>/dev/null
         exit 1
     fi
     test=ebpf_ready

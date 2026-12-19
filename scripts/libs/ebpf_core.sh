@@ -1,13 +1,15 @@
+EBPF_CORE_RELEASE=ebpf-core-52d9b6b12082
+
 # Recognize an exact tag from mihomo -v or the Go build settings.
 ebpf_core_has_tag() {
-    LC_ALL=C awk -v source="$1" '
+    LC_ALL=C awk -v source="$1" -v tag="${2:-with_ebpf}" '
         (source == "version" && sub(/^Use tags:[[:blank:]]*/, "")) ||
         (source == "build" && sub(/^\t?build\t-tags=/, "")) {
             sub(/^"/, "")
             sub(/"$/, "")
             count = split($0, tags, /[[:blank:],]+/)
             for (i = 1; i <= count; i++) {
-                if (tags[i] == "with_ebpf") {
+                if (tags[i] == tag) {
                     found = 1
                     exit
                 }
@@ -26,6 +28,10 @@ ebpf_core_supported() (
     printf '%s\n' "$version" | ebpf_core_has_tag version && return 0
 
     # Upstream can omit with_ebpf from -v even when it is compiled in.
+    ebpf_core_build_tag "$1"
+)
+
+ebpf_core_build_tag() (
     if command -v go >/dev/null 2>&1 && metadata=$(GOTOOLCHAIN=local go version -m "$1" 2>/dev/null); then
         printf '%s\n' "$metadata" | ebpf_core_has_tag build
     else
@@ -40,6 +46,63 @@ ebpf_core_arch() {
         aarch64|arm64) printf '%s\n' arm64 ;;
         *) return 1 ;;
     esac
+}
+
+# Verify the release revision, target architecture, DNS-policy capability and
+# actual build tag independently before accepting an automatic download.
+ebpf_core_release_supported() (
+    version=$("$1" -v 2>/dev/null) || return 1
+    printf '%s\n' "$version" | LC_ALL=C awk -v arch="$2" -v revision="HUMANTIEN-Alpha-${EBPF_CORE_RELEASE#ebpf-core-}" '
+        $1 == "Mihomo" && $2 == "Meta" && $3 == revision && $4 == "linux" && $5 == arch { found = 1 }
+        END { exit !found }
+    ' || return 1
+    printf '%s\n' "$version" | ebpf_core_has_tag version ebpf_dns_policy &&
+        ebpf_core_build_tag "$1"
+)
+
+ebpf_core_digest() (
+    checksum=$(sha256sum "$1" 2>/dev/null) || return 1
+    printf '%s\n' "${checksum%% *}"
+)
+
+# Older automatic installs had no ownership marker. Match the exact released
+# uncompressed bytes (ebpf-core-03739401357a), never just their version string.
+ebpf_core_legacy_digest() {
+    case "$1" in
+        amd64) printf '%s\n' 1fd23005aedf2e5b18fb3c3482df25290c0c3cb22b58fac201b500af0be0f92a ;;
+        arm64) printf '%s\n' 14504f54d870fd5c639c774c07481ed9ae6517bf79d8b625ee52a2246a9b838c ;;
+        *) return 1 ;;
+    esac
+}
+
+ebpf_core_missing() {
+    [ ! -e "$CRASHDIR/CrashCore.ebpf" ] && [ ! -L "$CRASHDIR/CrashCore.ebpf" ]
+}
+
+# Return the owned stale binary's digest; a missing/invalid marker, manual
+# replacement or symlink never grants permission to overwrite the binary.
+ebpf_core_upgrade_digest() (
+    core="$CRASHDIR/CrashCore.ebpf"
+    marker="$CRASHDIR/.ebpf-core-release"
+    [ -f "$core" ] && [ ! -L "$core" ] || return 1
+    if [ -e "$marker" ] || [ -L "$marker" ]; then
+        [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
+        expected=$(LC_ALL=C awk -v current="$EBPF_CORE_RELEASE" '
+            NR == 1 && NF == 2 && $1 != current && length($1) == 22 &&
+                $1 ~ /^ebpf-core-[0-9a-f]+$/ && length($2) == 64 && $2 ~ /^[0-9a-f]+$/ { digest = $2 }
+            END { if (NR == 1 && digest != "") print digest; else exit 1 }
+        ' "$marker") || return 1
+    else
+        arch=$(ebpf_core_arch) || return 1
+        expected=$(ebpf_core_legacy_digest "$arch") || return 1
+    fi
+    digest=$(ebpf_core_digest "$core") || return 1
+    [ "$digest" = "$expected" ] || return 1
+    printf '%s\n' "$digest"
+)
+
+ebpf_core_needs_download() {
+    ebpf_core_missing || ebpf_core_upgrade_digest >/dev/null
 }
 
 ebpf_core_fetch() {
@@ -63,7 +126,7 @@ ebpf_core_download() (
     }
     trap 'rm -rf "$stage"' 0
     asset=CrashCore.ebpf-linux-$arch.gz
-    url=https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a/$asset
+    url=https://github.com/HUMANTIEN/ShellCrash/releases/download/$EBPF_CORE_RELEASE/$asset
     logger "正在下载 Mihomo eBPF 内核 (linux/$arch)…" 33
     if ! ebpf_core_fetch "$stage/$asset.sha256" "$url.sha256" || ! ebpf_core_fetch "$stage/$asset" "$url"; then
         logger "eBPF 内核下载失败 (linux/$arch)，请检查网络或手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
@@ -82,12 +145,34 @@ ebpf_core_download() (
         return 1
     fi
     if ! gzip -dc "$stage/$asset" >"$stage/CrashCore.ebpf" || ! chmod 755 "$stage/CrashCore.ebpf" ||
-        ! ebpf_core_supported "$stage/CrashCore.ebpf" "$arch"; then
-        logger "下载的 eBPF 内核无法运行或无法确认架构和 with_ebpf 标签 (linux/$arch)！" 31
+        ! ebpf_core_release_supported "$stage/CrashCore.ebpf" "$arch"; then
+        logger "下载的 eBPF 内核无法运行或无法确认架构、发布版本和 with_ebpf/ebpf_dns_policy 标签 (linux/$arch)！" 31
         return 1
     fi
-    if ! mv -nT "$stage/CrashCore.ebpf" "$CRASHDIR/CrashCore.ebpf"; then
+    if ! digest=$(ebpf_core_digest "$stage/CrashCore.ebpf") ||
+        ! printf '%s %s\n' "$EBPF_CORE_RELEASE" "$digest" >"$stage/.ebpf-core-release" ||
+        [ -d "$CRASHDIR/.ebpf-core-release" ]; then
+        logger '无法记录自动安装的 eBPF 内核 SHA-256 和发布版本！' 31
+        return 1
+    fi
+
+    # Recheck ownership after downloading: never replace a core the user
+    # supplied while the release was being fetched. Rename only after all
+    # checks, from the same filesystem so the executable is replaced atomically.
+    if [ -n "${1:-}" ]; then
+        if [ "$(ebpf_core_upgrade_digest)" != "$1" ] ||
+            ! mv -fT "$stage/CrashCore.ebpf" "$CRASHDIR/CrashCore.ebpf"; then
+            logger "无法升级 eBPF 内核，现有内核已变更或无法替换：$CRASHDIR/CrashCore.ebpf！" 31
+            return 1
+        fi
+    elif ! mv -nT "$stage/CrashCore.ebpf" "$CRASHDIR/CrashCore.ebpf" || [ -e "$stage/CrashCore.ebpf" ]; then
         logger "无法保存 eBPF 内核到 $CRASHDIR/CrashCore.ebpf！" 31
+        return 1
+    fi
+    # A missing or stale marker after an interruption cannot claim the new
+    # binary. Future starts will conservatively treat it as manually supplied.
+    if ! mv -fT "$stage/.ebpf-core-release" "$CRASHDIR/.ebpf-core-release"; then
+        logger '无法保存自动安装的 eBPF 内核发布版本记录！' 31
         return 1
     fi
 )
@@ -97,8 +182,10 @@ ebpf_core_install() (
         logger 'eBPF 模式需要先选择 Meta 内核！' 31
         return 1
     fi
-    if [ ! -e "$CRASHDIR/CrashCore.ebpf" ] && [ ! -L "$CRASHDIR/CrashCore.ebpf" ]; then
+    if ebpf_core_missing; then
         ebpf_core_download || return 1
+    elif digest=$(ebpf_core_upgrade_digest); then
+        ebpf_core_download "$digest" || return 1
     fi
     if [ ! -f "$CRASHDIR/CrashCore.ebpf" ] || [ ! -s "$CRASHDIR/CrashCore.ebpf" ]; then
         logger "eBPF 专用内核 $CRASHDIR/CrashCore.ebpf 不是有效的文件，请检查后重试！" 31

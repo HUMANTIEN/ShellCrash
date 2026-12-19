@@ -30,6 +30,7 @@ stop_firewall(){
 start_l(){
     if [ "$redir_mod" = Ebpf ]; then
         bfstart || return 1
+        . "$CRASHDIR"/configs/command.env
         . "$CRASHDIR"/starts/start_legacy.sh
         start_legacy "$COMMAND" 'shellcrash' && afstart
     else
@@ -55,7 +56,7 @@ start)
         start_l
     elif [ -f /etc/rc.common ] && grep -q 'procd' /proc/1/comm; then
         /etc/init.d/shellcrash start
-    elif [ "$USER" = "root" ] && grep -q 'systemd' /proc/1/comm; then
+    elif [ "$(id -u)" = 0 ] && grep -q 'systemd' /proc/1/comm; then
         FragmentPath=$(systemctl show -p FragmentPath shellcrash.service | sed 's/FragmentPath=//')
         [ -f "$FragmentPath" ] && ! grep -Fqx "ExecStart=/bin/sh $CRASHDIR/starts/core_launch.sh" "$FragmentPath" && {
             sed -i "s#^ExecStart=.*#ExecStart=/bin/sh $CRASHDIR/starts/core_launch.sh#" "$FragmentPath"
@@ -89,15 +90,19 @@ stop)
         kill -TERM "$(cat "$TMPDIR/shellcrash.pid")" 2>/dev/null
         rm -f "$TMPDIR/shellcrash.pid"
         stop_firewall
-    elif [ "$USER" = "root" ] && grep -q 'systemd' /proc/1/comm; then
-        systemctl stop shellcrash.service >/dev/null 2>&1
+    elif [ "$(id -u)" = 0 ] && grep -q 'systemd' /proc/1/comm; then
+        systemctl stop shellcrash.service >/dev/null 2>&1 || {
+            [ "$redir_mod" != Ebpf ] || [ "$start_old" = ON ] || exit 1
+        }
     elif [ -f /etc/rc.common ] && grep -q 'procd' /proc/1/comm; then
         /etc/init.d/shellcrash stop >/dev/null 2>&1
     elif grep -q 's6' /proc/1/comm; then
         /command/s6-svc -d /run/service/shellcrash
         stop_firewall
     elif rc-status -r >/dev/null 2>&1; then
-        rc-service shellcrash stop >/dev/null 2>&1
+        rc-service shellcrash stop >/dev/null 2>&1 || {
+            [ "$redir_mod" != Ebpf ] || [ "$start_old" = ON ] || exit 1
+        }
     else
         stop_firewall
     fi
@@ -124,6 +129,7 @@ debug)
     fi
     stop_firewall >/dev/null                          #清理路由策略
     bfstart || exit 1
+    [ "$redir_mod" != Ebpf ] || . "$CRASHDIR"/configs/command.env
     if [ -n "$2" ]; then
         if echo "$crashcore" | grep -q 'singbox'; then
             sed -i "s/\"level\": \"info\"/\"level\": \"$2\"/" "$TMPDIR"/jsons/log.json 2>/dev/null

@@ -114,7 +114,12 @@ modify_yaml || fail 'eBPF internal DNS without listener'
 contains '  nameserver: [tls://ebpf.test]' "$config"
 ! grep -q '  listen:' "$config" || fail 'synthetic eBPF DNS listener'
 sed -i '/  enable: true/a\  listen: 0.0.0.0:5353' "$core_config"
+modify_yaml || fail 'eBPF subscription wildcard DNS narrowed'
+contains '  listen: 127.0.0.1:5353' "$config"
+contains '  listen: 0.0.0.0:5353' "$core_config"
+cp "$core_config" "$CRASHDIR/yamls/user.yaml"
 assert_rejected modify_yaml
+rm -f "$CRASHDIR/yamls/user.yaml"
 sed -i 's/0.0.0.0:5353/127.0.0.1:5353/' "$core_config"
 modify_yaml || fail 'eBPF loopback override'
 contains '  listen: 127.0.0.1:5353' "$config"

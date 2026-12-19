@@ -46,7 +46,7 @@ wget -O /tmp/install.sh "$url/install_en.sh" && sh /tmp/install.sh
 
 Choose the installation directory and command alias when prompted. Run `. /etc/profile` or reconnect, then launch the selected alias (for example, `crash`). If upgrading an existing installation, back up its configuration and stop the service first. Keep this fork's update source to avoid losing its additional features.
 
-Import a valid Mihomo configuration or subscription before enabling eBPF below. OpenWrt dependencies and the matching core are installed on the first eBPF startup, not when installing ShellCrash itself.
+Import a valid Mihomo configuration or subscription before enabling eBPF below. Linux dependencies and the matching core are installed on the first eBPF startup, not when installing ShellCrash itself.
 
 ### Optional eBPF transparent proxy
 
@@ -57,15 +57,19 @@ The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and b
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 
-**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-03739401357a) at startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the SHA-256 of the compressed download before unpacking. An existing manually supplied core takes precedence and is not overwritten; the regular core stays separate. For other systems or architectures, or for offline installation, place a compatible `CrashCore.ebpf` in that directory yourself. Linux amd64/arm64 builds are also available as artifacts from **Build eBPF core** in Actions (verify `CrashCore.ebpf.sha256`), or build [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) with `with_gvisor,with_ebpf` and retain Go build metadata. If `-v` omits the eBPF tag, the device needs `strings` or Go to check it.
+**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-52d9b6b12082) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
 
-**OpenWrt dependencies:** On OpenWrt and its derivatives, startup detects `apk` or `opkg` and installs missing eBPF dependencies from the configured feeds. An existing usable `ip` is reused. This does not upgrade firmware or replace the running kernel; the feeds must provide packages compatible with that kernel. IPv4 hybrid mode was tested on ImmortalWrt. Other platforms do not use the OpenWrt package installer.
+For other systems or architectures, or for offline installation, place a compatible `CrashCore.ebpf` in that directory yourself. Linux amd64/arm64 builds are also available as artifacts from **Build eBPF core** in Actions (verify `CrashCore.ebpf.sha256`), or build [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) with `with_gvisor,with_ebpf` and retain Go build metadata. Automatic downloads need `curl`, CA certificates, `gzip`, `sha256sum`, and `strings` or Go to check the build tag.
+
+**Linux dependencies:** OpenWrt and its derivatives detect `apk` or `opkg`; Debian and Ubuntu use APT, and Alpine uses APK. Startup installs missing dependencies only, without replacing or upgrading the running kernel. Debian/Ubuntu install separate module packages only if they match the exact running kernel and contain a missing module. Missing bundled kernel modules or inadequate container privileges require host-side remediation. Other distributions require manual setup. ImmortalWrt was tested on hardware; Debian/Ubuntu/Alpine package and service compatibility has regression coverage but has not been tested on those systems.
 
 Requires Linux/Android root, kernel BPF support, network capabilities and sufficient memlock. TC needs a BPF classifier (`CONFIG_NET_CLS_BPF`); the cgroup data plane needs cgroup v2 and cgroup BPF. Host routing, forwarding, NAT and security policy remain the system's responsibility. IPv6 follows the existing IPv6 proxy switch. DNS respects source selection and can be disabled with the existing DNS hijack switch.
 
 No legacy transparent iptables/nftables, MAC/port filters, CN IP kernel bypass or VM interception rules are installed in this mode. Mihomo still evaluates routing rules, with private destinations bypassed by default. The built-in mixed, DNS and controller services bind to loopback for safety without the legacy firewall. Access the dashboard through an SSH tunnel, e.g. `ssh -L 9999:127.0.0.1:9999 root@<device>` (adjust the port). Explicit ordinary custom listeners remain user-managed; additional transparent listeners are rejected.
 
-Stop the service or select another routing mode and restart to return to the ordinary core and firewall path. Mihomo owns and cleans up its eBPF attachments and routes.
+Stop the service or select another routing mode and restart to return to the ordinary core and firewall path. Mihomo cleans up its eBPF attachments, routes and temporary shared-interface ARP announcement settings.
+
+**Side router:** Point LAN clients' gateway and DNS at the side router's LAN address (DNS port 53, not the core's private port 1053). Select shared or hybrid mode with the actual ingress interfaces and source CIDRs. With downstream DNS hijacking enabled, TCP/UDP port 53 queries to the router itself enter the core's DNS policy. Unselected clients retain the system's ordinary DNS service.
 
 **Manual core installation (optional):** For an offline device, a pre-downloaded core, or a custom build, download and verify the appropriate Linux asset:
 
@@ -78,7 +82,7 @@ Stop the service or select another routing mode and restart to return to the ord
     *) echo 'No prebuilt core for this architecture' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-52d9b6b12082'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"
@@ -88,13 +92,13 @@ Stop the service or select another routing mode and restart to return to the ord
 )
 ```
 
-Copy the file to the actual ShellCrash installation directory (`$CRASHDIR/CrashCore.ebpf`), without replacing the ordinary core. When downloading on a different architecture, select the target architecture manually. See the [Mihomo fork](https://github.com/HUMANTIEN/mihomo) for standalone operation and source builds.
+Copy the file to the actual ShellCrash installation directory (`$CRASHDIR/CrashCore.ebpf`), without replacing the ordinary core. To return from a custom installation to automatic core management, stop ShellCrash, move the dedicated core and any `.ebpf-core-release` record to a backup location, and restart in eBPF mode. When downloading on a different architecture, select the target architecture manually. See the [Mihomo fork](https://github.com/HUMANTIEN/mihomo) for standalone operation and source builds.
 
 ### Use DNS from configuration (disable DNS override)
 
 Under **Settings → DNS settings**, select `b) Use DNS from configuration (disable DNS override)` and restart. ShellCrash preserves the configuration's DNS settings instead of generating its MIX, Route or Redir DNS settings. Select a previous DNS mode to restore automatic generation.
 
-Disabling DNS override is not the same as disabling traffic DNS hijacking. Use `c) Traffic DNS hijacking` to select both scopes, off, downstream only, or local only. This does not change which ordinary traffic is proxied. With traditional firewall routing, ensure the DNS redirect port (menu `7`) points to a working DNS service. eBPF uses the core's internal DNS resolver (no DNS listen port required), and custom DNS listeners must not expose DNS to the LAN or WAN. If DNS is disabled in the configuration and there is no external DNS service, turn off DNS hijacking. For custom Fake-IP ranges, adjust legacy common-port limits and CN IP bypass if they interfere with traffic interception.
+Disabling DNS override is not the same as disabling traffic DNS hijacking. Use `c) Traffic DNS hijacking` to select both scopes, off, downstream only, or local only. This does not change which ordinary traffic is proxied. With traditional firewall routing, ensure the DNS redirect port (menu `7`) points to a working DNS service. eBPF uses the core's internal DNS resolver (no DNS listen port required). Wildcard DNS listeners in a subscription are narrowed to loopback in the generated configuration, retaining the port and other DNS settings; explicit custom overrides must still use loopback. If DNS is disabled in the configuration and there is no external DNS service, turn off DNS hijacking. For custom Fake-IP ranges, adjust legacy common-port limits and CN IP bypass if they interfere with traffic interception.
 
 
 ### Per-subnet eBPF DNS and AAAA protection
@@ -109,7 +113,7 @@ The `/16` receives synthetic A and no AAAA; the more specific `/24` receives rea
 
 Protected `fake-ip` AAAA requires upstream A and AAAA answers, DNS IPv6 and a `fake-ip-range6` pool, an active IPv6 eBPF data path, and a usable kernel IPv6 egress route. Otherwise it returns no AAAA, never a real IPv6 address. A kernel route does not establish Internet reachability. Protected answers also suppress HTTPS/SVCB address hints; the policy does not cover bypassed DNS, DoH/DoT, or direct IPv6 connections.
 
-The feature requires `CrashCore.ebpf -v` to advertise `ebpf_dns_policy`. Older cores remain compatible with existing modes; build a supporting core from the [Mihomo fork](https://github.com/HUMANTIEN/mihomo/tree/Alpha) and install it as `$CRASHDIR/CrashCore.ebpf` to use the new profiles.
+The feature requires `CrashCore.ebpf -v` to advertise `ebpf_dns_policy`. Managed cores are automatically upgraded as described above. Older custom cores remain compatible with existing modes, but must be manually updated or replaced with the managed core before enabling these policies.
 
 ## :computer: Device Support
 

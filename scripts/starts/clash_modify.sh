@@ -290,7 +290,8 @@ clash_dns_yaml_parts() {
 # Validate DNS interception without changing the configured listener or resolver.
 validate_custom_clash_dns() {
     if [ "$redir_mod" = Ebpf ]; then
-        ebpf_extract_yaml "$TMPDIR/dns.yaml" 1 >/dev/null || return 1
+        ebpf_extract_yaml "$TMPDIR/dns.yaml" 1 "${dns_from_base:-0}" >"$TMPDIR/dns_safe.yaml" || return 1
+        mv -f "$TMPDIR/dns_safe.yaml" "$TMPDIR/dns.yaml" || return 1
     fi
     . "$CRASHDIR"/libs/dns_hijack.sh || return 1
     dns_hijack_active || return 0
@@ -347,6 +348,7 @@ validate_custom_clash_dns() {
 }
 
 prepare_custom_clash_dns() {
+    dns_from_base=0
     # user.yaml 优先，其次 others.yaml，最后订阅；每个键仅合并一次。
     for dns_key in dns hosts use-system-hosts profile; do
         dns_part="$TMPDIR/$dns_key.yaml"
@@ -357,7 +359,10 @@ prepare_custom_clash_dns() {
                 logger "自定义 DNS 配置中存在重复的 ${dns_key} 键！" 31
                 return 1
             fi
-            [ -s "$dns_part" ] && break
+            if [ -s "$dns_part" ]; then
+                if [ "$dns_key" = dns ] && [ "$dns_source" = "$core_config" ]; then dns_from_base=1; fi
+                break
+            fi
         done
     done
     validate_custom_clash_dns || return 1

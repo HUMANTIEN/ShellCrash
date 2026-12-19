@@ -30,7 +30,7 @@ arch_name=mips
 uname() { case "$1" in -m) printf '%s\n' "$arch_name" ;; -s) printf 'Linux\n' ;; *) command uname "$@" ;; esac; }
 ebpf_core_fetch() {
     case "$2" in
-        https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-03739401357a/CrashCore.ebpf-linux-*) ;;
+        https://github.com/HUMANTIEN/ShellCrash/releases/download/"$EBPF_CORE_RELEASE"/CrashCore.ebpf-linux-*) ;;
         *) fail "unexpected core URL: $2" ;;
     esac
     printf '%s\n' "${2##*/}" >>"$sandbox/requests"
@@ -89,16 +89,97 @@ arch_name=x86_64
 expect_ebpf_rejected 'missing release' '下载失败'
 [ ! -e "$CRASHDIR/CrashCore.ebpf" ] || fail 'cached a core after a failed download'
 asset=CrashCore.ebpf-linux-amd64.gz
-gzip -c "$sandbox/manual" >"$sandbox/assets/$asset"
+sed "s/Meta test linux/Meta HUMANTIEN-Alpha-${EBPF_CORE_RELEASE#ebpf-core-} linux/; s/Use tags: with_gvisor'/Use tags: with_gvisor, with_ebpf, ebpf_dns_policy'/" \
+    "$sandbox/manual" >"$sandbox/release-amd64"
+gzip -c "$sandbox/release-amd64" >"$sandbox/assets/$asset"
 printf '%064d  %s\n' 0 "$asset" >"$sandbox/assets/$asset.sha256"
 expect_ebpf_rejected 'corrupt release' 'SHA-256 校验失败'
 [ ! -e "$CRASHDIR/CrashCore.ebpf" ] || fail 'cached a checksum mismatch'
 (cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
 check_core || fail 'valid amd64 release rejected'
 [ "$(tail -n 2 "$sandbox/requests")" = "$(printf '%s\n' "$asset.sha256" "$asset")" ] || fail 'requested the wrong amd64 assets'
-cmp -s "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf" || fail 'cached incorrect amd64 content'
+cmp -s "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf" || fail 'cached incorrect amd64 content'
+marker="$CRASHDIR/.ebpf-core-release"
+expected_marker="$EBPF_CORE_RELEASE $(ebpf_core_digest "$sandbox/release-amd64")"
+[ "$(cat "$marker")" = "$expected_marker" ] || fail 'did not record release ID and raw binary checksum'
+requests=$(wc -l <"$sandbox/requests")
+check_core || fail 'current managed core rejected'
+[ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'current managed core triggered a download'
 
-rm "$CRASHDIR/CrashCore.ebpf"
+# A managed old core must survive fetch, checksum, and capability failures.
+cp "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf"
+printf '%s %s\n' ebpf-core-03739401357a "$(ebpf_core_digest "$sandbox/manual")" >"$marker"
+cp "$marker" "$sandbox/stale-marker"
+mv "$sandbox/assets/$asset" "$sandbox/release.gz"
+expect_ebpf_rejected 'missing upgrade asset' '下载失败'
+cmp -s "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf" || fail 'failed upgrade replaced the existing core'
+cmp -s "$sandbox/stale-marker" "$marker" || fail 'failed upgrade changed ownership'
+mv "$sandbox/release.gz" "$sandbox/assets/$asset"
+printf '%064d  %s\n' 0 "$asset" >"$sandbox/assets/$asset.sha256"
+expect_ebpf_rejected 'corrupt upgrade asset' 'SHA-256 校验失败'
+cmp -s "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf" || fail 'checksum failure replaced the existing core'
+cmp -s "$sandbox/stale-marker" "$marker" || fail 'checksum failure changed ownership'
+# A matching checksum alone cannot prove policy capability, revision or build tag.
+for bad in ebpf_dns_policy revision build; do
+    case "$bad" in
+        ebpf_dns_policy) sed 's/ebpf_dns_policy/ebpf_dns_policy_extra/' "$sandbox/release-amd64" ;;
+        revision) sed 's/HUMANTIEN-Alpha-[0-9a-f]*/HUMANTIEN-Alpha-000000000000/' "$sandbox/release-amd64" ;;
+        build) sed '/^build/s/with_ebpf/with_ebpf_extra/' "$sandbox/release-amd64" ;;
+    esac | gzip -c >"$sandbox/assets/$asset"
+    (cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
+    expect_ebpf_rejected "upgrade with invalid $bad" '无法确认架构'
+    cmp -s "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf" || fail "invalid $bad replaced the existing core"
+    cmp -s "$sandbox/stale-marker" "$marker" || fail "invalid $bad changed ownership"
+done
+gzip -c "$sandbox/release-amd64" >"$sandbox/assets/$asset"
+(cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
+check_core || fail 'stale managed core was not upgraded'
+cmp -s "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf" || fail 'stale managed core not replaced'
+[ "$(cat "$marker")" = "$expected_marker" ] || fail 'stale marker not updated'
+
+# An owner marker with a stale release ID does not authorize overwriting bytes
+# changed by the user. A markerless installation likewise needs an exact legacy match.
+cp "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf"
+cp "$sandbox/stale-marker" "$marker"
+printf '# user modification\n' >>"$CRASHDIR/CrashCore.ebpf"
+cp "$CRASHDIR/CrashCore.ebpf" "$sandbox/modified"
+requests=$(wc -l <"$sandbox/requests")
+check_core || fail 'modified manual core rejected for old modes'
+cmp -s "$sandbox/modified" "$CRASHDIR/CrashCore.ebpf" || fail 'modified manual core overwritten'
+[ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'downloaded over a modified core'
+(
+    . "$root/scripts/libs/ebpf_config.sh"
+    firewall_area=3
+    dns_redir=ON
+    ebpf_dns_ipv6=off
+    if ebpf_check_dns_policy_core "$TMPDIR/CrashCore" >"$sandbox/policy-log" 2>&1; then
+        fail 'old modified core accepted for new DNS policy'
+    fi
+    grep -q 'ebpf_dns_policy' "$sandbox/policy-log" || fail 'missing manual-update DNS policy diagnostic'
+)
+rm "$marker"
+# Supply an architecture-specific known legacy checksum for the local fixture.
+# The production table contains the actual verified release hashes.
+ebpf_core_legacy_digest() {
+    [ "$1" = amd64 ] || return 1
+    ebpf_core_digest "$sandbox/manual"
+}
+check_core || fail 'untracked non-legacy core rejected for old modes'
+cmp -s "$sandbox/modified" "$CRASHDIR/CrashCore.ebpf" || fail 'nonmatching legacy core overwritten'
+[ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'downloaded over untracked non-legacy core'
+cp "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf"
+check_core || fail 'exact markerless legacy core was not upgraded'
+cmp -s "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf" || fail 'exact legacy core not replaced'
+[ "$(cat "$marker")" = "$expected_marker" ] || fail 'legacy migration did not create ownership marker'
+(
+    . "$root/scripts/libs/ebpf_config.sh"
+    firewall_area=3
+    dns_redir=ON
+    ebpf_dns_ipv6=off
+    ebpf_check_dns_policy_core "$TMPDIR/CrashCore" || fail 'upgraded core rejected for new DNS policy'
+)
+
+rm "$CRASHDIR/CrashCore.ebpf" "$marker"
 arch_name=aarch64
 asset=CrashCore.ebpf-linux-arm64.gz
 cp "$sandbox/assets/CrashCore.ebpf-linux-amd64.gz" "$sandbox/assets/$asset"
@@ -106,15 +187,17 @@ cp "$sandbox/assets/CrashCore.ebpf-linux-amd64.gz" "$sandbox/assets/$asset"
 expect_ebpf_rejected 'release with a wrong architecture' '无法确认架构'
 [ ! -e "$CRASHDIR/CrashCore.ebpf" ] || fail 'cached a mislabeled binary'
 # Give the correct arm64 asset different executable bytes from the amd64 asset.
-sed 's/linux amd64/linux arm64/' "$sandbox/manual" >"$sandbox/manual-arm64"
-gzip -c "$sandbox/manual-arm64" >"$sandbox/assets/$asset"
+sed 's/linux amd64/linux arm64/' "$sandbox/release-amd64" >"$sandbox/release-arm64"
+gzip -c "$sandbox/release-arm64" >"$sandbox/assets/$asset"
 (cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
 check_core || fail 'valid arm64 release rejected'
 [ "$(tail -n 2 "$sandbox/requests")" = "$(printf '%s\n' "$asset.sha256" "$asset")" ] || fail 'requested the wrong arm64 assets'
-cmp -s "$sandbox/manual-arm64" "$TMPDIR/CrashCore" || fail 'installed incorrect arm64 content'
+cmp -s "$sandbox/release-arm64" "$TMPDIR/CrashCore" || fail 'installed incorrect arm64 content'
+[ "$(cat "$marker")" = "$EBPF_CORE_RELEASE $(ebpf_core_digest "$sandbox/release-arm64")" ] || fail 'wrong arm64 ownership marker'
+requests=$(wc -l <"$sandbox/requests")
 rm -r "$sandbox/assets"
 check_core || fail 'cached core required network access'
-[ "$(tail -n 1 "$sandbox/requests")" = "$asset" ] || fail 're-downloaded a cached core'
+[ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 're-downloaded a cached core'
 
 # When leaving eBPF, ordinary cache discovery must never move or select the dedicated core.
 dd if=/dev/zero bs=1024 count=1024 >>"$CRASHDIR/CrashCore.raw" 2>/dev/null

@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  MIHOMO_REVISION: 03739401357a872eb4712c9a0131547a56016115
+  MIHOMO_REVISION: 52d9b6b120824f0ab1c434a92d598e264dff87a4
 
 jobs:
   build:
@@ -62,7 +62,7 @@ jobs:
           GOTOOLCHAIN=local go version -m dist/CrashCore.ebpf | ebpf_core_has_tag build
           # Verify the router-side fallback on hosts where Go is not installed.
           go() { return 127; }
-          ebpf_core_supported "$PWD/dist/CrashCore.ebpf"
+          ebpf_core_release_supported "$PWD/dist/CrashCore.ebpf" "$GOARCH"
           cd dist
           sha256sum CrashCore.ebpf > CrashCore.ebpf.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
