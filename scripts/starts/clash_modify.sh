@@ -103,12 +103,18 @@ generate_set_and_hosts_yaml() {
     set_lan=true
     set_bind=
     set_controller=":$db_port"
+    set_secret=$secret
     if [ "$redir_mod" = Ebpf ]; then
         set_redir_port=0
         set_tproxy_port=0
         set_lan=false
         set_bind='bind-address: 127.0.0.1'
         set_controller="127.0.0.1:$db_port"
+        if [ -n "${ebpf_controller_host:-}" ]; then
+            set_bind="bind-address: $ebpf_controller_host"
+            set_controller="$ebpf_controller_host:$db_port"
+            set_secret="'$secret'"
+        fi
     fi
     cat >"$TMPDIR"/set.yaml <<EOF
 mixed-port: $mix_port
@@ -123,7 +129,7 @@ ipv6: true
 external-controller: $set_controller
 external-ui: ui
 external-ui-url: "$external_ui_url"
-secret: $secret
+secret: $set_secret
 $tun
 $exper
 $sniffer_set
@@ -466,6 +472,17 @@ modify_yaml() {
     if [ "$redir_mod" = Ebpf ]; then
         . "$CRASHDIR"/libs/ebpf_config.sh || return 1
         ebpf_validate_config || return 1
+        if [ -n "${ebpf_controller_host:-}" ]; then
+            . "$CRASHDIR/libs/controller.sh" || return 1
+            if ! ebpf_controller_lan_host "$ebpf_controller_host"; then
+                logger 'eBPF: 面板地址必须是本机当前持有的私有 IPv4 地址；请在「访问与控制」更新地址或关闭 LAN 访问。' 31
+                return 1
+            fi
+            if ! ebpf_controller_secret_valid "$secret"; then
+                logger 'eBPF: 局域网面板需要有效的 API 密钥；请在「访问与控制」重新设置。' 31
+                return 1
+            fi
+        fi
         ebpf_check_dns_policy_core "$TMPDIR/CrashCore" || return 1
         ebpf_prepare_yaml || return 1
     fi

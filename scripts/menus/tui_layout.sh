@@ -3,6 +3,20 @@ TUI_STYLE=styled
 TUI_WIDTH=72
 TUI_RULE=----------------------------------------------------------------------------
 
+# Shared UTF-8 cell estimate for wrapping and columns. Run under LC_ALL=C.
+TUI_AWK_CELLS='
+    function char_bytes(ch) {
+        if (ch >= "\360") return 4
+        if (ch >= "\340") return 3
+        if (ch >= "\300") return 2
+        return 1
+    }
+
+    function char_cells(ch, bytes) {
+        return (bytes == 4 || (ch >= "\343\200\200" && ch <= "\357\277\246")) ? 2 : 1
+    }
+'
+
 line_break() {
     local width=${COLUMNS:-72} size
     if [ -t 0 ] && [ -t 1 ]; then
@@ -38,7 +52,7 @@ content_line() {
             ;;
     esac
 
-    printf '%b\n' "$1" | LC_ALL=C awk -v width="$((TUI_WIDTH - 1))" '
+    printf '%b\n' "$1" | LC_ALL=C awk -v width="$((TUI_WIDTH - 1))" "$TUI_AWK_CELLS"'
             BEGIN { esc = sprintf("%c", 27); reset = esc "[0m" }
 
             function emit_line(next_style) {
@@ -81,20 +95,17 @@ content_line() {
                     }
 
                     # Read a whole UTF-8 character. Wide CJK characters can wrap individually.
-                    if (ch >= "\360") bytes = 4
-                    else if (ch >= "\340") bytes = 3
-                    else if (ch >= "\300") bytes = 2
+                    bytes = char_bytes(ch)
                     ch = substr($0, p, bytes)
-                    wide = (bytes == 4 || (ch >= "\343\200\200" && ch <= "\357\277\246"))
-                    size = wide ? 2 : 1
-                    if (wide) emit_word()
+                    size = char_cells(ch, bytes)
+                    if (size == 2) emit_word()
                     if (cells + size > width) {
                         emit_word()
                         emit_line(style)
                     }
                     word = word ch
                     cells += size
-                    if (wide) emit_word()
+                    if (size == 2) emit_word()
                 }
                 emit_word()
                 emit_line(style)
@@ -141,4 +152,44 @@ tui_choice() {
     else
         content_line "\033[1;36m$1)\033[0m $2"
     fi
+}
+
+# Pair two rendered panels separated by a blank line. Print nothing if they do not fit.
+tui_columns() {
+    LC_ALL=C awk -v width="$TUI_WIDTH" "$TUI_AWK_CELLS"'
+        BEGIN { esc = sprintf("%c", 27); middle = int(width / 2) }
+
+        function visible_width(line,    col, p, ch, bytes) {
+            for (p = 1; p <= length(line); p += bytes) {
+                ch = substr(line, p, 1)
+                if (ch == esc && match(substr(line, p + 1), /^\[[0-9;]*m/)) {
+                    bytes = RLENGTH + 1
+                    continue
+                }
+                bytes = char_bytes(ch)
+                col += char_cells(substr(line, p, bytes), bytes)
+            }
+            return col + 0
+        }
+
+        /^$/ { second = 1; next }
+        {
+            cells = visible_width($0)
+            if (second) {
+                if (middle + cells > width) overflow = 1
+                right[++r] = $0
+            } else {
+                if (cells > middle - 2) overflow = 1
+                left[++l] = $0
+                left_width[l] = cells
+            }
+        }
+        END {
+            if (overflow) exit 1
+            for (i = 1; (i <= l || i <= r); i++) {
+                if (i <= r) printf "%s%*s%s\n", left[i], middle - left_width[i], "", right[i]
+                else print left[i]
+            }
+        }
+    '
 }

@@ -106,7 +106,7 @@ ebpf_validate_cidrs() {
 # YAML. Complex listener/override forms are rejected rather than guessed at.
 # The existing ShellCrash heading merger only understands block sections.
 ebpf_extract_yaml() {
-    awk -v override="$2" -v narrow_dns="${3:-0}" -v listeners="$TMPDIR/listeners.yaml" -v mix="$mix_port" -v db="$db_port" '
+    awk -v override="$2" -v narrow_dns="${3:-0}" -v listeners="$TMPDIR/listeners.yaml" -v mix="$mix_port" -v db="$db_port" -v lan_controller="${ebpf_controller_host:-}" '
         function fail(msg) { print "eBPF: " FILENAME ":" FNR ": " msg > "/dev/stderr"; bad=1; exit 1 }
         function trim(s) { sub(/^[ \t]+/,"",s); sub(/[ \t]+$/,"",s); return s }
         function scalar(s, q) {
@@ -156,7 +156,7 @@ ebpf_extract_yaml() {
             if(k=="bind-address") return v=="127.0.0.1"
             if(k=="mixed-port") return v==mix
             if(k=="external-controller") return v=="127.0.0.1:" db
-            if(k=="log-level") return v=="info" || v=="debug"
+            if(k=="log-level") return v=="info" || (lan_controller=="" && v=="debug")
             if(k~/^(port|socks-port|redir-port|tproxy-port)$/) return v=="0"
             return 0
         }
@@ -192,6 +192,8 @@ ebpf_extract_yaml() {
                 if(!safe_scalar(section,scalar(v))) fail("unsafe override: " section)
                 drop=1; next
             }
+            if(lan_controller!="" && section~/^(secret|external-doh-server)$/)
+                fail("controller authentication and exposure are managed by ShellCrash: " section)
             if(section~/^(external-controller-tls|external-controller-unix|external-controller-pipe|ss-config|vmess-config|tuic-server|iptables)$/)
                 fail("conflicting extra inbound/controller override: " section)
             print; next

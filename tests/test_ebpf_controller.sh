@@ -1,0 +1,33 @@
+#!/bin/sh
+set -e
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/install/configs" "$work/run"
+CRASHDIR=$work/install
+TMPDIR=$work/run
+BINDIR=$work/run
+redir_mod=Ebpf
+db_port=9090
+secret='test_secret_0123456789'
+ebpf_controller_host=192.168.50.1
+printf '2: br-lan    inet 192.168.50.1/24 scope global br-lan\n' >"$work/addr"
+ip() { [ "$1" = -o ] && [ "$2" = -4 ] && [ "$3" = addr ] && cat "$work/addr"; }
+. "$root/scripts/libs/controller.sh"
+# The helper must reject wildcards, public addresses and invalid tokens.
+! ebpf_controller_lan_host 0.0.0.0
+! ebpf_controller_lan_host 8.8.8.8
+! ebpf_controller_lan_host '192.168.50.1;touch'
+ebpf_controller_lan_host 192.168.50.1
+ebpf_controller_secret_valid "$secret"
+! ebpf_controller_secret_valid short
+
+printf '192.168.50.1:9090\n' >"$TMPDIR/ebpf-controller"
+printf '%s\n' "$secret" >"$TMPDIR/ebpf-controller.secret"
+touch "$TMPDIR/ebpf-started"
+[ "$(controller_url /ui/)" = 'http://192.168.50.1:9090/ui/' ]
+[ "$(controller_auth_header)" = "Authorization: Bearer $secret" ]
+rm -f "$TMPDIR/ebpf-controller.secret"
+! controller_is_lan
+[ "$(controller_url /ui/)" = 'http://127.0.0.1:9090/ui/' ]
+printf 'eBPF controller LAN binding tests passed\n'

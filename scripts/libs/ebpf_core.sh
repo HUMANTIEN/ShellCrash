@@ -115,9 +115,53 @@ ebpf_core_mirror_digest() {
     esac
 }
 
-ebpf_core_fetch() {
-    github_https_fetch "$1" "$2"
-}
+ebpf_core_fetch() (
+    set -- --globoff --fail --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 8 --speed-limit 1024 --speed-time 10 --max-time "$3" -o "$1" -- "$2"
+    if [ ! -t 0 ] || [ ! -t 2 ]; then
+        curl -q --silent "$@" 2>/dev/null
+        return $?
+    fi
+
+    # Forward only the native progress bar, never curl's URL/host diagnostics.
+    # Keep the exit status even though the meter is passed through a pipe.
+    {
+        rc=0
+        LC_ALL=C curl -q --progress-bar "$@" 2>&1 || rc=$?
+        printf '\rcurl_exit=%d\r' "$rc"
+    } | LC_ALL=C awk '
+        BEGIN { RS = "\r"; rc = 1 }
+        /^curl_exit=[0-9]+$/ { rc = substr($0, 11) + 0; next }
+        {
+            sub(/\n.*/, "")
+            if (/^[# ]*[0-9]+[.][0-9]+% *$/ || /^ *[#=O-][#=O -]*$/) {
+                printf "\r%s", $0
+                fflush()
+                shown = 1
+            }
+        }
+        END { if (shown) print ""; exit rc }
+    ' >&2
+)
+
+ebpf_core_fetch_phase() (
+    logger "正在下载 Mihomo eBPF $3…" 33 off
+    if ebpf_core_fetch "$1" "$2" "$4"; then
+        return 0
+    else
+        rc=$?
+    fi
+    case "$rc" in
+        28) reason='连接超时、传输停滞或超过总时限' ;;
+        5|6) reason='DNS 解析失败' ;;
+        7) reason='无法建立连接' ;;
+        22) reason='服务器拒绝请求或文件不可用' ;;
+        35|60|77) reason='TLS 连接或证书校验失败' ;;
+        *) reason='传输失败' ;;
+    esac
+    logger "eBPF $3下载失败：$reason (curl $rc)。" 33 off
+    return 1
+)
 
 ebpf_core_download() (
     . "$CRASHDIR/libs/github_accel.sh" || return 1
@@ -137,31 +181,40 @@ ebpf_core_download() (
     trap 'rm -rf "$stage"' 0
     asset=CrashCore.ebpf-linux-$arch.gz
     url=https://github.com/HUMANTIEN/ShellCrash/releases/download/$EBPF_CORE_RELEASE/$asset
-    logger "正在下载 Mihomo eBPF 内核 (linux/$arch)…" 33
+    logger "正在准备 Mihomo eBPF 内核 (linux/$arch)…" 33 off
     mirror_ok=0
     if mirror_url=$(github_accel_url "$url") && expected=$(ebpf_core_mirror_digest "$arch"); then
-        if ebpf_core_fetch "$stage/$asset" "$mirror_url" &&
-            [ "$(ebpf_core_digest "$stage/$asset")" = "$expected" ]; then
-            printf '%s  %s\n' "$expected" "$asset" >"$stage/$asset.sha256" && mirror_ok=1
+        if ebpf_core_fetch_phase "$stage/$asset" "$mirror_url" '内核包（GitHub 加速源）' 90; then
+            logger '正在校验 GitHub 加速源内核包的 SHA-256…' 33 off
+            if [ "$(ebpf_core_digest "$stage/$asset")" = "$expected" ]; then
+                mirror_ok=1
+            else
+                logger 'GitHub 加速源内核包 SHA-256 校验失败！' 33 off
+            fi
         fi
-        [ "$mirror_ok" = 1 ] || logger 'GitHub 加速源下载或校验失败，改用 GitHub 直连！' 33
+        [ "$mirror_ok" = 1 ] || logger '改用 GitHub 直连下载 eBPF 内核。' 33 off
     fi
-    if [ "$mirror_ok" = 0 ] && { ! ebpf_core_fetch "$stage/$asset.sha256" "$url.sha256" || ! ebpf_core_fetch "$stage/$asset" "$url"; }; then
-        logger "eBPF 内核下载失败 (linux/$arch)，请检查网络或手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
-        return 1
+    if [ "$mirror_ok" = 0 ]; then
+        if ! ebpf_core_fetch_phase "$stage/$asset.sha256" "$url.sha256" '校验文件（GitHub 直连）' 15 ||
+            ! ebpf_core_fetch_phase "$stage/$asset" "$url" '内核包（GitHub 直连）' 90; then
+            logger "eBPF 内核下载失败 (linux/$arch)，请检查网络或 GitHub 加速设置，也可手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
+            return 1
+        fi
+        logger '正在校验 GitHub 直连内核包的 SHA-256…' 33 off
+        if ! (
+            cd "$stage" &&
+            LC_ALL=C awk -v file="$asset" '
+                NR == 1 && NF == 2 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ &&
+                    ($2 == file || $2 == "*" file) { valid = 1 }
+                END { exit !(NR == 1 && valid) }
+            ' "$asset.sha256" &&
+            sha256sum -c "$asset.sha256" >/dev/null 2>&1
+        ); then
+            logger 'eBPF 内核 SHA-256 校验失败，未安装下载文件！' 31
+            return 1
+        fi
     fi
-    if ! (
-        cd "$stage" &&
-        LC_ALL=C awk -v file="$asset" '
-            NR == 1 && NF == 2 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ &&
-                ($2 == file || $2 == "*" file) { valid = 1 }
-            END { exit !(NR == 1 && valid) }
-        ' "$asset.sha256" &&
-        sha256sum -c "$asset.sha256"
-    ); then
-        logger 'eBPF 内核 SHA-256 校验失败，未安装下载文件！' 31
-        return 1
-    fi
+    logger '正在解压并检查 eBPF 内核版本和构建标签…' 33 off
     if ! gzip -dc "$stage/$asset" >"$stage/CrashCore.ebpf" || ! chmod 755 "$stage/CrashCore.ebpf" ||
         ! ebpf_core_release_supported "$stage/CrashCore.ebpf" "$arch"; then
         logger "下载的 eBPF 内核无法运行或无法确认架构、发布版本和 with_ebpf/ebpf_dns_policy 标签 (linux/$arch)！" 31
@@ -193,6 +246,46 @@ ebpf_core_download() (
         logger '无法保存自动安装的 eBPF 内核发布版本记录！' 31
         return 1
     fi
+    logger "Mihomo eBPF 内核已准备就绪 (linux/$arch)。" 32 off
+    return 0
+)
+
+# Prepare the dedicated core without changing the selected profile or runtime.
+# Startup defers local execution validation to the staged executable it will use.
+ebpf_core_prepare() (
+    core="$CRASHDIR/CrashCore.ebpf"
+    if ebpf_core_missing; then
+        ebpf_core_download || return 1
+        return 0
+    elif digest=$(ebpf_core_upgrade_digest); then
+        ebpf_core_download "$digest" || return 1
+        return 0
+    fi
+    if [ ! -f "$core" ] || [ ! -s "$core" ]; then
+        logger "eBPF 专用内核 $core 不是有效的文件，请检查后重试！" 31
+        return 1
+    fi
+    [ "${1:-}" = --defer-validation ] && return 0
+
+    # A manually provided file can be non-executable until startup copies it.
+    # Probe a private copy in that case without changing the original's mode.
+    if [ ! -x "$core" ]; then
+        if ! stage=$(mktemp -d "$CRASHDIR/.ebpf-check.XXXXXX"); then
+            logger "无法在 $CRASHDIR 暂存待检查的 eBPF 内核！" 31
+            return 1
+        fi
+        trap 'rm -rf "$stage"' 0
+        if ! cp "$core" "$stage/CrashCore" || ! chmod 755 "$stage/CrashCore"; then
+            logger '无法复制待检查的 eBPF 内核！' 31
+            return 1
+        fi
+        core="$stage/CrashCore"
+    fi
+    if ! ebpf_core_supported "$core"; then
+        logger 'eBPF 专用内核无法运行或无法确认 with_ebpf 构建标签；请检查设备架构、内核版本及 strings 命令！' 31
+        return 1
+    fi
+    return 0
 )
 
 ebpf_core_install() (
@@ -200,15 +293,7 @@ ebpf_core_install() (
         logger 'eBPF 模式需要先选择 Meta 内核！' 31
         return 1
     fi
-    if ebpf_core_missing; then
-        ebpf_core_download || return 1
-    elif digest=$(ebpf_core_upgrade_digest); then
-        ebpf_core_download "$digest" || return 1
-    fi
-    if [ ! -f "$CRASHDIR/CrashCore.ebpf" ] || [ ! -s "$CRASHDIR/CrashCore.ebpf" ]; then
-        logger "eBPF 专用内核 $CRASHDIR/CrashCore.ebpf 不是有效的文件，请检查后重试！" 31
-        return 1
-    fi
+    ebpf_core_prepare --defer-validation || return 1
 
     if ! stage=$(mktemp -d "$TMPDIR/.ebpf-core.XXXXXX"); then
         logger "无法在 $TMPDIR 暂存 eBPF 内核！" 31

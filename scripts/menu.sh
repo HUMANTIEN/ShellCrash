@@ -110,25 +110,26 @@ ckstatus() {
     fi
 
     if check_autostart; then
-        auto="\033[32m$MENU_AUTOSTART_ON\033[0m"
+        auto=$MENU_AUTOSTART_ON
     else
-        auto="\033[31m$MENU_AUTOSTART_OFF\033[0m"
+        auto=$MENU_AUTOSTART_OFF
     fi
 
     PID=$(pidof CrashCore | awk '{print $NF}')
     if [ -n "$PID" ]; then
-        run="\033[32m$MENU_RUN_ON ($redir_mod$MENU_MOD) \033[0m"
+        run=$MENU_RUN_ON
+        VmRSS= day= time=
         running_status
     elif [ "$firewall_area" = 5 ] && [ -n "$(ip route list table 100)" ]; then
-        run="\033[32m$MENU_RUN_SET ($redir_mod$MENU_MOD) \033[0m"
+        run=$MENU_RUN_SET
     else
-        run="\033[31m$MENU_RUN_OFF ($redir_mod$MENU_MOD) \033[0m"
+        run=$MENU_RUN_OFF
         # 检测系统端口占用
         checkport
     fi
     corename=$(printf '%s\n' "$crashcore" | sed 's/singboxr/SingBoxR/; s/singbox/SingBox/; s/clash/Clash/; s/meta/Mihomo/')
     # [ "$firewall_area" = 5 ] && corename='转发'
-    [ -f "$TMPDIR"/debug.log -o -f "$CRASHDIR"/debug.log -a -n "$PID" ] && auto="\033[33m$MENU_AUTOSTART_DEBUG\033[0m"
+    [ -f "$TMPDIR"/debug.log -o -f "$CRASHDIR"/debug.log -a -n "$PID" ] && auto=$MENU_AUTOSTART_DEBUG
 
     # 检查新手引导
     if [ -z "$userguide" ]; then
@@ -193,40 +194,79 @@ ckstatus() {
     }
 }
 
+main_service_panel() {
+    tui_section "$MENU_SECTION_SERVICE"
+    tui_choice 1 "$MENU_MAIN_1"
+    tui_choice 3 "$MENU_MAIN_3"
+    tui_choice 4 "$MENU_MAIN_4"
+    tui_choice 5 "$MENU_MAIN_5"
+}
+
+main_manage_panel() {
+    tui_section "$MENU_SECTION_MANAGE"
+    tui_choice 2 "$MENU_MAIN_2"
+    tui_choice 6 "$MENU_MAIN_6"
+    tui_choice 7 "$MENU_MAIN_7"
+    tui_choice 8 "$MENU_MAIN_8"
+    tui_choice 9 "$MENU_MAIN_9"
+}
+
+main_actions() {
+    if [ "$TUI_STYLE" = styled ] && [ -t 1 ] && [ "$TUI_WIDTH" -ge 64 ]; then
+        { main_service_panel; printf '\n'; main_manage_panel; } | tui_columns && return
+    fi
+    main_service_panel
+    printf '\n'
+    main_manage_panel
+}
+
+main_dashboard() {
+    local brand='' link='' status_color='' auto_color='' reset=''
+    if [ "$TUI_STYLE" = styled ]; then
+        brand='\033[1;36m'
+        link='\033[36;4m'
+        reset='\033[0m'
+        [ "$run" != "$MENU_RUN_OFF" ] && status_color='\033[32m'
+        [ "$auto" = "$MENU_AUTOSTART_DEBUG" ] && auto_color='\033[33m'
+    fi
+
+    line_break
+    content_line "$brand$MENU_WELCOME$reset${versionsh_l:+  v$versionsh_l}"
+    content_line "$MENU_STATUS_SERVICE$status_color$run$reset${corename:+  |  $corename}"
+    if [ "$TUI_WIDTH" -ge 42 ]; then
+        content_line "$MENU_STATUS_MODE$redir_mod  |  $MENU_STATUS_AUTOSTART$auto_color$auto$reset"
+    else
+        content_line "$MENU_STATUS_MODE$redir_mod"
+        content_line "$MENU_STATUS_AUTOSTART$auto_color$auto$reset"
+    fi
+    if [ -n "$PID" ]; then
+        if [ -n "$VmRSS" ] && [ -n "$time" ] && [ "$TUI_WIDTH" -ge 42 ]; then
+            content_line "$MENU_MEM_USED$VmRSS  |  $MENU_RUNNING_TIME$day$time"
+        else
+            [ -n "$VmRSS" ] && content_line "$MENU_MEM_USED$VmRSS"
+            [ -n "$time" ] && content_line "$MENU_RUNNING_TIME$day$time"
+        fi
+    fi
+
+    printf '\n'
+    main_actions
+    printf '\n'
+    tui_choice 0 "$MENU_MAIN_0"
+    printf '\n'
+    if [ "$TUI_WIDTH" -ge 56 ]; then
+        content_line "$MENU_CREDIT_ORIGINAL  |  $MENU_CREDIT_FORK"
+    else
+        content_line "$MENU_CREDIT_ORIGINAL"
+        content_line "$MENU_CREDIT_FORK"
+    fi
+    content_line "$MENU_TG_CHANNEL${link}https://t.me/ShellClash$reset"
+    printf '\n'
+}
+
 main_menu() {
     while true; do
         ckstatus
-
-        line_break
-        separator_line "="
-        tui_section "$MENU_WELCOME${versionsh_l:+  v$versionsh_l}"
-        content_line "${corename:+$corename: }$run"
-        content_line "$auto"
-        if [ -n "$PID" ]; then
-            content_line "$MENU_MEM_USED\033[36m$VmRSS\033[0m"
-            content_line "$MENU_RUNNING_TIME\033[36m$day$time\033[0m"
-        fi
-        separator_line "-"
-        tui_section "$MENU_SECTION_SERVICE"
-        tui_choice 1 "$MENU_MAIN_1"
-        tui_choice 3 "$MENU_MAIN_3"
-        content_line ""
-        tui_section "$MENU_SECTION_CONFIG"
-        tui_choice 2 "$MENU_MAIN_2"
-        tui_choice 4 "$MENU_MAIN_4"
-        tui_choice 5 "$MENU_MAIN_5"
-        tui_choice 6 "$MENU_MAIN_6"
-        content_line ""
-        tui_section "$MENU_SECTION_TOOLS"
-        tui_choice 7 "$MENU_MAIN_7"
-        tui_choice 8 "$MENU_MAIN_8"
-        tui_choice 9 "$MENU_MAIN_9"
-        tui_choice 0 "$MENU_MAIN_0"
-        separator_line "-"
-        content_line "$MENU_CREDIT_ORIGINAL"
-        content_line "$MENU_CREDIT_FORK"
-        content_line "$MENU_TG_CHANNEL\033[36;4mhttps://t.me/ShellClash\033[0m"
-        separator_line "="
+        main_dashboard
         read -r -p "$MENU_MAIN_PROMPT" num
 
         case "$num" in

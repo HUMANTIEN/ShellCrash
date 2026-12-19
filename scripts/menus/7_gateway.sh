@@ -71,11 +71,55 @@ gateway() {
                 msg_alert "\033[33m$crashcore$GW_CORE_UNSUPPORTED\033[0m"
             fi
             ;;
+        8)
+            if [ "$redir_mod" = Ebpf ]; then set_ebpf_controller; else errornum; fi
+            ;;
         *)
             errornum
             ;;
         esac
     done
+}
+
+set_ebpf_controller() {
+    local address token
+    . "$CRASHDIR/libs/controller.sh" || return 1
+    . "$CRASHDIR/libs/get_config.sh"
+    comp_box "$GW_EBPF_CONTROLLER" "$GW_EBPF_CONTROLLER_HELP" "$GW_EBPF_CONTROLLER_INPUT"
+    IFS= read -r -p "$COMMON_INPUT> " address || return 1
+    case "$address" in
+        '') return 0 ;;
+        0) address='' ;;
+        *)
+            if ! ebpf_controller_lan_host "$address"; then
+                msg_alert "$GW_EBPF_CONTROLLER_INVALID"
+                return 1
+            fi
+            if ! ebpf_controller_secret_valid "$secret"; then
+                if command -v od >/dev/null 2>&1 && command -v tr >/dev/null 2>&1; then
+                    token=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+                elif command -v openssl >/dev/null 2>&1; then
+                    token=$(openssl rand -hex 24 2>/dev/null)
+                else
+                    msg_alert "$GW_EBPF_CONTROLLER_NO_RANDOM"
+                    return 1
+                fi
+                if ! ebpf_controller_secret_valid "$token" || ! setconfig secret "$token"; then
+                    common_failed
+                    return 1
+                fi
+                secret=$token
+                msg_alert "$GW_EBPF_CONTROLLER_KEY"
+            fi
+            ;;
+    esac
+    setconfig ebpf_controller_host "$address" || return 1
+    ebpf_controller_host=$address
+    if [ -n "$address" ]; then
+        msg_alert "$GW_EBPF_CONTROLLER_RESTART" "http://$address:$db_port/ui/"
+    else
+        msg_alert "$GW_EBPF_CONTROLLER_RESTART"
+    fi
 }
 
 # 公网防火墙

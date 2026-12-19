@@ -505,8 +505,24 @@ setziptype() {
     setconfig zip_type "$zip_type"
 }
 
+# Download the dedicated core now; choosing how to route traffic is separate.
+get_ebpf_core() {
+    if (
+        . "$CRASHDIR/libs/logger.sh" &&
+        . "$CRASHDIR/libs/ebpf_dependencies.sh" &&
+        ebpf_dependencies_prepare '' core &&
+        ebpf_core_prepare
+    ); then
+        msg_alert "\033[32m$UPG_EBPF_READY\033[0m" "$UPG_EBPF_ENABLE_HINT"
+    else
+        msg_alert "\033[31m$UPG_CORE_DOWNLOAD_FAIL_TEXT\033[0m" "$UPG_EBPF_RETRY_HINT" "$CRASHDIR/CrashCore.ebpf"
+    fi
+}
+
 # 内核选择菜单
 setcore() {
+    local ebpf_status active_core active_version
+    . "$CRASHDIR/libs/ebpf_core.sh" || return 1
     while true; do
         # 获取核心及版本信息
         [ -z "$crashcore" ] && crashcore="unknow"
@@ -515,7 +531,12 @@ setcore() {
 
         [ -z "$cpucore" ] && check_cpucore
 
-        comp_box "$UPG_CORE_MENU_CURRENT\033[42;30m$crashcore\033[47;30m $core_v\033[0m" \
+        active_core=$crashcore active_version=$core_v
+        if [ "$redir_mod" = Ebpf ]; then
+            active_core='Mihomo eBPF'
+            active_version=''
+        fi
+        comp_box "$UPG_CORE_MENU_CURRENT\033[42;30m$active_core\033[0m${active_version:+ $active_version}" \
             "$UPG_CORE_MENU_SYS\033[32m$cpucore\033[0m" \
             "\033[36m$UPG_CORE_MENU_LOCAL_HINT\033[0m" \
             "" \
@@ -523,6 +544,11 @@ setcore() {
 
         content_line "${UPG_CORE_V1_PREFIX}${meta_v}${UPG_CORE_V1_SUFFIX}"
         sub_content_line "$UPG_CORE_V1_DOC"
+
+        ebpf_status=$UPG_EBPF_NOT_INSTALLED
+        [ ! -s "$CRASHDIR/CrashCore.ebpf" ] || ebpf_status=$UPG_EBPF_INSTALLED
+        tui_choice 8 "Mihomo eBPF  ·  $ebpf_status"
+        sub_content_line "$UPG_EBPF_RELEASE ${EBPF_CORE_RELEASE#ebpf-core-}"
 
         content_line "${UPG_CORE_V2_PREFIX}${singboxr_v}${UPG_CORE_V2_SUFFIX}"
         sub_content_line "$UPG_CORE_V2_DOC"
@@ -580,8 +606,15 @@ setcore() {
             setcustcore
             ;;
         7)
-            getcore
-            break
+            if [ "$redir_mod" = Ebpf ]; then
+                get_ebpf_core
+            else
+                getcore
+                break
+            fi
+            ;;
+        8)
+            get_ebpf_core
             ;;
         9)
             setcpucore

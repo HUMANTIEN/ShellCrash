@@ -6,9 +6,16 @@
 # eBPF 的透明代理与路由由 mihomo 管理，禁止叠加旧防火墙劫持。
 if [ "$redir_mod" = Ebpf ]; then
     touch "$TMPDIR"/ebpf-started
+    if [ -n "${ebpf_controller_host:-}" ]; then
+        umask 077
+        printf '%s:%s\n' "$ebpf_controller_host" "$db_port" >"$TMPDIR/ebpf-controller"
+        printf '%s\n' "$secret" >"$TMPDIR/ebpf-controller.secret"
+    else
+        rm -f "$TMPDIR/ebpf-controller" "$TMPDIR/ebpf-controller.secret"
+    fi
     return 0 2>/dev/null || exit 0
 fi
-rm -f "$TMPDIR"/ebpf-started
+rm -f "$TMPDIR/ebpf-started" "$TMPDIR/ebpf-controller"
 #获取局域网host地址
 . "$CRASHDIR"/starts/fw_getlanip.sh && getlanip
 #缺省值

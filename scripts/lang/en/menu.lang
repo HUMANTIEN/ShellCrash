@@ -20,12 +20,14 @@ MENU_NO="No"
 
 # ===== Welcome & Status =====
 MENU_WELCOME="ShellCrash"
-MENU_SECTION_SERVICE="Service"
-MENU_SECTION_CONFIG="Configuration"
-MENU_SECTION_TOOLS="Tools and support"
+MENU_SECTION_SERVICE="Service controls"
+MENU_SECTION_MANAGE="Settings & tools"
 MENU_CREDIT_ORIGINAL="Original author: Juewuy"
 MENU_CREDIT_FORK="Fork contributor: Humeism"
 
+MENU_STATUS_SERVICE="Service: "
+MENU_STATUS_MODE="Mode: "
+MENU_STATUS_AUTOSTART="Autostart: "
 MENU_RUN_ON="Running"
 MENU_RUN_SET="Configured"
 MENU_RUN_OFF="Stopped"
@@ -34,14 +36,14 @@ MENU_PURE_MOD="Pure"
 MENU_MOD=" Mod"
 MENU_IP_DF="Device IP Address"
 
-MENU_AUTOSTART_ON="Autostart enable!"
-MENU_AUTOSTART_OFF="Autostart disable!"
-MENU_AUTOSTART_DEBUG="Debug mode!"
+MENU_AUTOSTART_ON="Enabled"
+MENU_AUTOSTART_OFF="Disabled"
+MENU_AUTOSTART_DEBUG="Debug mode"
 
-MENU_MEM_USED="Memory usage: "
-MENU_RUNNING_TIME="Running time: "
+MENU_MEM_USED="Memory: "
+MENU_RUNNING_TIME="Uptime: "
 
-MENU_TG_CHANNEL="Telegram Channel: "
+MENU_TG_CHANNEL="Telegram: "
 
 # ===== /tmp File Detection =====
 MENU_TMP_CORE_FOUND="Available core file found:"
@@ -64,7 +66,7 @@ MENU_MAIN_8="Tools & Optimization"
 MENU_MAIN_9="Updates & Support"
 MENU_MAIN_0="Exit Script"
 
-MENU_MAIN_PROMPT="Please enter a number > "
+MENU_MAIN_PROMPT="Select an action > "
 
 # ===== Service Operations =====
 MENU_SERVICE_STOPPED="Service has been stopped!"

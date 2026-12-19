@@ -21,27 +21,29 @@ MENU_NO="否"
 # ===== 欢迎与状态 =====
 MENU_WELCOME="ShellCrash"
 MENU_SECTION_SERVICE="服务操作"
-MENU_SECTION_CONFIG="配置管理"
-MENU_SECTION_TOOLS="工具与支持"
+MENU_SECTION_MANAGE="配置与工具"
 MENU_CREDIT_ORIGINAL="原作者：Juewuy"
 MENU_CREDIT_FORK="分支贡献者：Humeism"
 
-MENU_RUN_ON="正在运行"
+MENU_STATUS_SERVICE="服务："
+MENU_STATUS_MODE="模式："
+MENU_STATUS_AUTOSTART="开机启动："
+MENU_RUN_ON="运行中"
 MENU_RUN_SET="已设置"
-MENU_RUN_OFF="没有运行"
+MENU_RUN_OFF="已停止"
 
 MENU_PURE_MOD="纯净"
 MENU_MOD="模式"
 MENU_IP_DF="设备IP地址"
 
-MENU_AUTOSTART_ON="已设置开机启动！"
-MENU_AUTOSTART_OFF="未设置开机启动！"
-MENU_AUTOSTART_DEBUG="并处于debug状态！"
+MENU_AUTOSTART_ON="已启用"
+MENU_AUTOSTART_OFF="未启用"
+MENU_AUTOSTART_DEBUG="调试模式"
 
-MENU_MEM_USED="当前内存占用："
-MENU_RUNNING_TIME="已运行："
+MENU_MEM_USED="内存："
+MENU_RUNNING_TIME="运行时长："
 
-MENU_TG_CHANNEL="TG频道："
+MENU_TG_CHANNEL="Telegram 频道："
 
 # ===== /tmp 文件检测 =====
 MENU_TMP_CORE_FOUND="发现可用的内核文件："
@@ -63,7 +65,7 @@ MENU_MAIN_8="工具与优化"
 MENU_MAIN_9="更新与支持"
 MENU_MAIN_0="退出脚本"
 
-MENU_MAIN_PROMPT="请输入对应数字> "
+MENU_MAIN_PROMPT="选择操作 > "
 
 # ===== 服务操作 =====
 MENU_SERVICE_STOPPED="服务已停止！"

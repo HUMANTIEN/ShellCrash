@@ -3,6 +3,7 @@
 # The optional filesystem prefix isolates host probes in tests.
 ebpf_dependencies_prepare() (
     root=${1:-}
+    purpose=${2:-runtime}
     builtin_config_checked=
     load_modules=1
 
@@ -53,7 +54,8 @@ ebpf_dependencies_prepare() (
     }
 
     prepare_openwrt() {
-        required='ip-tiny binutils'
+        required=binutils
+        [ "$purpose" = core ] || required="ip-tiny $required"
         if ebpf_core_needs_download; then
             if ! ebpf_core_arch >/dev/null; then
                 logger "此架构没有 eBPF 内核自动下载，请手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
@@ -61,7 +63,7 @@ ebpf_dependencies_prepare() (
             fi
             required="$required ca-bundle curl"
         fi
-        if [ "$firewall_area" != 2 ] || [ "${ebpf_local_plane:-tc}" = tc ]; then
+        if [ "$purpose" != core ] && { [ "$firewall_area" != 2 ] || [ "${ebpf_local_plane:-tc}" = tc ]; }; then
             kernel_release=$(uname -r) || return 1
             kernel_dir="$root/lib/modules/$kernel_release"
             required="$required kmod-sched-core kmod-sched-bpf"
@@ -132,17 +134,19 @@ ebpf_dependencies_prepare() (
         logger 'eBPF 模式需要 Linux root 权限，请在宿主机或有相应权限的容器中运行！' 31
         return 1
     fi
-    caps=$(awk '$1 == "CapEff:" { print $2; exit }' "$root/proc/self/status" 2>/dev/null) || caps=
-    case "$caps" in
-        ''|*[!0-9a-fA-F]*)
-            logger '无法检查 eBPF 权限，请确认 /proc 已挂载且可读取！' 31
+    if [ "$purpose" != core ]; then
+        caps=$(awk '$1 == "CapEff:" { print $2; exit }' "$root/proc/self/status" 2>/dev/null) || caps=
+        case "$caps" in
+            ''|*[!0-9a-fA-F]*)
+                logger '无法检查 eBPF 权限，请确认 /proc 已挂载且可读取！' 31
+                return 1
+                ;;
+        esac
+        # CAP_NET_ADMIN and either CAP_BPF or the legacy CAP_SYS_ADMIN.
+        if [ "$((0x$caps & 0x1000))" -eq 0 ] || [ "$((0x$caps & 0x8000200000))" -eq 0 ]; then
+            logger 'eBPF 缺少 CAP_NET_ADMIN 或 BPF 权限（CAP_BPF 或 CAP_SYS_ADMIN），请检查宿主机或容器配置！' 31
             return 1
-            ;;
-    esac
-    # CAP_NET_ADMIN and either CAP_BPF or the legacy CAP_SYS_ADMIN.
-    if [ "$((0x$caps & 0x1000))" -eq 0 ] || [ "$((0x$caps & 0x8000200000))" -eq 0 ]; then
-        logger 'eBPF 缺少 CAP_NET_ADMIN 或 BPF 权限（CAP_BPF 或 CAP_SYS_ADMIN），请检查宿主机或容器配置！' 31
-        return 1
+        fi
     fi
 
     updated=
@@ -308,7 +312,7 @@ ebpf_dependencies_prepare() (
         required="$required $ca_package curl gzip coreutils"
     fi
 
-    if [ "$firewall_area" != 2 ] || [ "${ebpf_local_plane:-tc}" = tc ]; then
+    if [ "$purpose" != core ] && { [ "$firewall_area" != 2 ] || [ "${ebpf_local_plane:-tc}" = tc ]; }; then
         prepare_linux_modules || return 1
         required="iproute2 $required"
     fi

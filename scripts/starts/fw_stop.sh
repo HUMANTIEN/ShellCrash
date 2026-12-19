@@ -9,7 +9,10 @@
 [ -f "$CRASHDIR"/starts/fw_ipv6_watch.sh ] && /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh stop
 # 上次实际启动的是 Ebpf：不清空传统策略路由表或系统防火墙。
 # 保留标记到传统模式下一次 fw_start，便于切换/重启时判断。
-[ -f "$TMPDIR"/ebpf-started ] && exit 0
+if [ -f "$TMPDIR"/ebpf-started ]; then
+    rm -f "$TMPDIR/ebpf-controller" "$TMPDIR/ebpf-controller.secret"
+    exit 0
+fi
 . "$CRASHDIR"/starts/fw_getlanip.sh && getlanip #获取局域网host地址
 #缺省值
 [ -z "$common_ports" ] && common_ports='ON'

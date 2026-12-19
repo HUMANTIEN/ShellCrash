@@ -1,7 +1,8 @@
+. "$CRASHDIR/libs/controller.sh"
 get_save() { #获取面板信息并内部处理所有异常
 	local response exit_code
 	if curl --version >/dev/null 2>&1; then
-		response=$(curl -sf -H "Authorization: Bearer ${secret}" -H "Content-Type:application/json" "$1" 2>&1)
+        response=$(curl -sf -H "$(controller_auth_header)" -H "Content-Type:application/json" "$1" 2>&1)
 		exit_code=$?
 		[ $exit_code -eq 0 ] && [ -n "$response" ] && [ "$response" != "{}" ] && {
 			echo "$response"
@@ -9,7 +10,7 @@ get_save() { #获取面板信息并内部处理所有异常
 		}
 		return 1
 	elif [ -n "$(wget --help 2>&1 | grep '\-\-method')" ]; then
-		response=$(wget -q --header="Authorization: Bearer ${secret}" --header="Content-Type:application/json" -O - "$1" 2>&1)
+        response=$(wget -q --header="$(controller_auth_header)" --header="Content-Type:application/json" -O - "$1" 2>&1)
 		exit_code=$?
 		[ $exit_code -eq 0 ] && [ -n "$response" ] && [ "$response" != "{}" ] && {
 			echo "$response"
@@ -22,7 +23,7 @@ get_save() { #获取面板信息并内部处理所有异常
 
 web_save() { #最小化保存面板节点选择
 	#使用get_save获取面板节点设置，失败自动退出
-	response=$(get_save "http://127.0.0.1:${db_port}/proxies") || return 1
+	response=$(get_save "$(controller_url /proxies)") || return 1
 
 	echo "$response" | sed 's/{}//g' | sed 's/:{/\
 /g' | grep -aE '"Selector"' >"$TMPDIR"/web_proxies

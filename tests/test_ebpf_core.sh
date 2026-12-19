@@ -25,21 +25,56 @@ core_webget() { : >"$sandbox/download"; return 1; }
 check_geo() { : >"$sandbox/geo"; }
 # Exercise the real binary strings fallback regardless of the host's Go installation.
 go() { return 127; }
-# Use the real gzip and checksum tools on a local snapshot of released files.
+strings() { [ "$1" = -a ] && cat "$2"; }
+# Use real gzip/checksums, but no network. The fake curl requires bounded,
+# HTTPS-only requests before replaying each fixture or simulating a stall.
 arch_name=mips
 uname() { case "$1" in -m) printf '%s\n' "$arch_name" ;; -s) printf 'Linux\n' ;; *) command uname "$@" ;; esac; }
-ebpf_core_fetch() {
-    case "$2" in
+curl() {
+    [ "$1" = -q ] || fail 'curlrc was not disabled first'
+    shift
+    mode= globoff= fail_http= redirect= proto= redir_proto= connect= speed= stall= max= dest=
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --silent|--progress-bar) mode=$1 ;;
+            --globoff) globoff=$1 ;;
+            --fail) fail_http=$1 ;;
+            --location) redirect=$1 ;;
+            --proto) proto=$2; shift ;;
+            --proto-redir) redir_proto=$2; shift ;;
+            --connect-timeout) connect=$2; shift ;;
+            --speed-limit) speed=$2; shift ;;
+            --speed-time) stall=$2; shift ;;
+            --max-time) max=$2; shift ;;
+            -o) dest=$2; shift ;;
+            --) shift; break ;;
+            *) fail "unexpected curl option: $1" ;;
+        esac
+        shift
+    done
+    [ "$#" = 1 ] && [ -n "$dest" ] || fail 'unexpected transfer arguments'
+    [ -n "$mode" ] && [ -n "$globoff" ] && [ -n "$fail_http" ] && [ -n "$redirect" ] &&
+        [ "$proto" = '=https' ] && [ "$redir_proto" = '=https' ] || fail 'unsafe curl transfer'
+    [ "$connect" -gt 0 ] && [ "$connect" -le 10 ] && [ "$speed" -gt 0 ] &&
+        [ "$stall" -gt 0 ] && [ "$stall" -le 10 ] || fail 'unbounded connect or stall timeout'
+    case "$1" in *.sha256) cap=20 ;; *) cap=90 ;; esac
+    [ "$max" -gt "$connect" ] && [ "$max" -le "$cap" ] || fail 'unbounded total timeout'
+    case "$1" in
         https://mirror.example.org/*)
-            printf '%s\n' "$2" >>"$sandbox/mirror-requests"
-            cp "$sandbox/${mirror_fixture:-not-found}" "$1" || return 1
+            printf '%s\n' "$1" >>"$sandbox/mirror-requests"
+            if [ "${mirror_fixture:-}" = stalled ]; then
+                printf 'partial archive' >"$dest"
+                printf '\r#####  5.0%%\ncurl: (28) stalled: %s\n' "$1" >&2
+                return 28
+            fi
+            cp "$sandbox/${mirror_fixture:-not-found}" "$dest" || return 22
             return 0
             ;;
         https://github.com/HUMANTIEN/ShellCrash/releases/download/"$EBPF_CORE_RELEASE"/CrashCore.ebpf-linux-*) ;;
-        *) fail "unexpected core URL: $2" ;;
+        *) fail "unexpected core URL: $1" ;;
     esac
-    printf '%s\n' "${2##*/}" >>"$sandbox/requests"
-    cp "$sandbox/assets/${2##*/}" "$1" 2>/dev/null
+    printf '%s\n' "${1##*/}" >>"$sandbox/requests"
+    cp "$sandbox/assets/${1##*/}" "$dest" 2>/dev/null || return 22
 }
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
@@ -72,6 +107,9 @@ exit 0
 Use tags: with_ebpf
 FIXTURE
 expect_ebpf_rejected 'prefix-only tag' '无法确认 with_ebpf'
+rc=0
+ebpf_core_prepare || rc=$?
+[ "$rc" = 1 ] || fail 'prepare did not reject an invalid local core with status 1'
 [ -L "$TMPDIR/CrashCore" ] || fail 'wrong core changed the runtime path'
 
 # A correct -v can still fail to execute (e.g. wrong architecture).
@@ -82,6 +120,10 @@ expect_ebpf_rejected 'failing version command' '无法确认 with_ebpf'
 # Match current upstream: -v does not report the tag, but Go build metadata does.
 sed 's/with_gvisor, with_ebpf/with_gvisor/; s/exit 126/exit 0/' "$sandbox/nonworking" >"$CRASHDIR/CrashCore.ebpf"
 printf 'build\t-tags="with_gvisor with_ebpf"\n' >>"$CRASHDIR/CrashCore.ebpf"
+crashcore=clash
+ebpf_core_prepare || fail 'could not prepare a local core before switching profiles'
+[ "$crashcore" = clash ] && [ -L "$TMPDIR/CrashCore" ] && [ ! -e "$TMPDIR/.ebpf-core-installed" ] || fail 'prepare changed profile or runtime'
+crashcore=meta
 clash_check || fail 'valid embedded build tag rejected'
 [ -x "$TMPDIR/CrashCore" ] && [ ! -L "$TMPDIR/CrashCore" ] || fail 'runtime core is not a regular executable copy'
 cmp -s "$CRASHDIR/CrashCore.ebpf" "$TMPDIR/CrashCore" || fail 'installed the wrong core'
@@ -101,6 +143,9 @@ printf '%064d  %s\n' 0 "$asset" >"$sandbox/assets/$asset.sha256"
 expect_ebpf_rejected 'corrupt release' 'SHA-256 校验失败'
 [ ! -e "$CRASHDIR/CrashCore.ebpf" ] || fail 'cached a checksum mismatch'
 (cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
+cp "$TMPDIR/CrashCore" "$sandbox/runtime-before-prepare"
+ebpf_core_prepare || fail 'could not prepare a missing dedicated core'
+cmp -s "$TMPDIR/CrashCore" "$sandbox/runtime-before-prepare" || fail 'download preparation replaced the runtime core'
 check_core || fail 'valid amd64 release rejected'
 [ "$(tail -n 2 "$sandbox/requests")" = "$(printf '%s\n' "$asset.sha256" "$asset")" ] || fail 'requested the wrong amd64 assets'
 cmp -s "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf" || fail 'cached incorrect amd64 content'
@@ -138,7 +183,10 @@ for bad in ebpf_dns_policy revision build; do
 done
 gzip -c "$sandbox/release-amd64" >"$sandbox/assets/$asset"
 (cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
-check_core || fail 'stale managed core was not upgraded'
+cp "$sandbox/manual" "$TMPDIR/CrashCore"
+ebpf_core_prepare || fail 'stale managed core was not prepared'
+cmp -s "$sandbox/manual" "$TMPDIR/CrashCore" || fail 'upgrade preparation replaced the runtime core'
+check_core || fail 'prepared upgraded core was rejected'
 cmp -s "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf" || fail 'stale managed core not replaced'
 [ "$(cat "$marker")" = "$expected_marker" ] || fail 'stale marker not updated'
 
@@ -229,6 +277,23 @@ mirror_fixture=bad-mirror
 check_core || fail 'bad mirror did not fall back to official release'
 [ "$(tail -n 2 "$sandbox/requests")" = "$(printf '%s\n' "$asset.sha256" "$asset")" ] || fail 'fallback did not fetch both official files'
 cmp -s "$CRASHDIR/CrashCore.ebpf" "$sandbox/release-amd64" || fail 'bad mirror was installed'
+
+rm "$CRASHDIR/CrashCore.ebpf" "$marker"
+mirror_fixture=stalled
+: >"$sandbox/log"
+check_core 2>"$sandbox/transport-errors" || fail 'stalled mirror did not fall back to the official release'
+grep -q '传输停滞.*curl 28' "$sandbox/log" || fail 'stalled mirror did not report its timeout'
+grep -q '改用 GitHub 直连' "$sandbox/log" || fail 'fallback source was not reported'
+[ ! -s "$sandbox/transport-errors" ] || fail 'raw curl diagnostics were displayed'
+if grep -Fq "$github_accel" "$sandbox/log"; then fail 'accelerator URL leaked to logs'; fi
+[ "$(tail -n 2 "$sandbox/requests")" = "$(printf '%s\n' "$asset.sha256" "$asset")" ] || fail 'stall fallback did not fetch both official files'
+cmp -s "$CRASHDIR/CrashCore.ebpf" "$sandbox/release-amd64" || fail 'stalled mirror bytes were installed'
+
+rm "$CRASHDIR/CrashCore.ebpf" "$marker" "$sandbox/assets/$asset.sha256"
+expect_ebpf_rejected 'stalled mirror with unavailable GitHub checksum' '请检查网络或 GitHub 加速设置'
+[ ! -e "$CRASHDIR/CrashCore.ebpf" ] && [ ! -e "$marker" ] || fail 'failed fallback cached unverified bytes'
+cmp -s "$TMPDIR/CrashCore" "$sandbox/release-amd64" || fail 'failed fallback changed the runtime core'
+cp "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf"
 
 # When leaving eBPF, ordinary cache discovery must never move or select the dedicated core.
 dd if=/dev/zero bs=1024 count=1024 >>"$CRASHDIR/CrashCore.raw" 2>/dev/null

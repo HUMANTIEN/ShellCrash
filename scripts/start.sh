@@ -135,7 +135,8 @@ debug)
             sed -i "s/\"level\": \"info\"/\"level\": \"$2\"/" "$TMPDIR"/jsons/log.json 2>/dev/null
         else
             # eBPF 就绪判定依赖核心的 info 启动日志。
-            if [ "$redir_mod" != Ebpf ] || [ "$2" = debug ] || [ "$2" = info ]; then
+            if [ "$redir_mod" != Ebpf ] || [ "$2" = info ] ||
+                { [ "$2" = debug ] && [ -z "${ebpf_controller_host:-}" ]; }; then
                 sed -i "s/log-level: info/log-level: $2/" "$TMPDIR"/config.yaml
             fi
         fi
