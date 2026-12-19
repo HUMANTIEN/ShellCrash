@@ -5,6 +5,8 @@
 [ -f "$CRASHDIR"/starts/fw_ipv6_watch.sh ] && /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh stop
 # eBPF 的透明代理与路由由 mihomo 管理，禁止叠加旧防火墙劫持。
 if [ "$redir_mod" = Ebpf ]; then
+    . "$CRASHDIR/libs/ebpf_controller_firewall.sh" || exit 1
+    ebpf_controller_firewall_allow || exit 1
     touch "$TMPDIR"/ebpf-started
     if [ -n "${ebpf_controller_host:-}" ]; then
         umask 077

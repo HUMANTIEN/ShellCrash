@@ -54,3 +54,36 @@ grep -q '^bind-address: 127.0.0.1$' "$TMPDIR/set.yaml"
 grep -q '^mixed-port: 7890$' "$TMPDIR/set.yaml"
 
 printf 'eBPF controller LAN binding tests passed\\n'
+
+# Firewall helper must create a narrow rule for the selected LAN CIDR and
+# remove it without touching other input policy. The command fakes avoid any
+# host firewall mutation in this test.
+FW="$work/fake-firewall"
+mkdir -p "$FW/bin"
+cat >"$FW/bin/iptables" <<'EOF_IPT'
+#!/bin/sh
+printf '%s\n' "$*" >>"$FW/iptables.log"
+case "$1" in
+    -C) [ -f "$FW/rule" ] ;;
+    -I) : >"$FW/rule"; exit 0 ;;
+    -D) rm -f "$FW/rule"; exit 0 ;;
+esac
+EOF_IPT
+chmod +x "$FW/bin/iptables"
+export FW
+cat >"$FW/bin/nft" <<'EOF_NFT'
+#!/bin/sh
+exit 1
+EOF_NFT
+chmod +x "$FW/bin/nft"
+PATH="$FW/bin:$PATH"
+redir_mod=Ebpf
+ebpf_controller_host=192.168.50.1
+db_port=9090
+ebpf_source_cidrs='192.168.50.0/24'
+. "$root/scripts/libs/ebpf_controller_firewall.sh"
+ebpf_controller_firewall_allow
+ grep -q -- '-s 192.168.50.0/24 -d 192.168.50.1 -p tcp --dport 9090' "$FW/iptables.log"
+ebpf_controller_firewall_cleanup
+[ "$(grep -c -- '-D INPUT' "$FW/iptables.log")" -ge 1 ]
+printf 'eBPF controller LAN binding tests passed\\n'
