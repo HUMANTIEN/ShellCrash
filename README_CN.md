@@ -30,6 +30,8 @@
 
 原作者：[Juewuy](https://github.com/juewuy/ShellCrash) · Fork 贡献者：Humeism。
 
+**OpenWrt 自动补依赖：** 启动时识别 APK／opkg，按已选模式和 nftables／iptables 后端安装实际缺少的工具与模块。Tun／Mix 检查 TUN，TProxy 检查对应后端，eBPF 继续按所选数据平面检查。仅使用设备配置的软件源；内核不匹配时停止并报错，不强制升级内核、不替换 dnsmasq，也不安装 OpenClash、LuCI 或 Ruby。
+
 ### eBPF 版本安装
 
 本 Fork 的 eBPF 功能位于 `dev` 分支。通过 SSH 登录设备并切换到 root，使用以下命令安装（不要使用上游仓库的安装地址）：

@@ -13,7 +13,7 @@ CRASHDIR=$(cat /etc/profile | grep CRASHDIR | awk -F "\"" '{print $2}')
 
 start_service() {
 	if [ -n "$(cat $CRASHDIR/configs/ShellCrash.cfg | grep 'firewall_area=5')" ] && ! grep -q '^redir_mod=Ebpf$' "$CRASHDIR/configs/ShellCrash.cfg"; then
-		"$CRASHDIR"/starts/fw_start.sh #主旁转发
+		/bin/sh "$CRASHDIR/starts/fw_start.sh" --standalone #主旁转发
 	else
 		#本机代理用户
 		[ -n "$(grep 'shellcrash:x:0:7890' /etc/passwd)" ] && USER=shellcrash || USER=root

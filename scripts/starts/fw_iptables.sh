@@ -217,7 +217,7 @@ start_iptables() { #iptables配置总入口
         if $iptable -j TPROXY -h 2>/dev/null | grep -q '\--on-port'; then
             [ "$lan_proxy" = true ] && start_ipt_route iptables mangle PREROUTING shellcrash_mark all
             [ "$local_proxy" = true ] && {
-                if [ -n "$(grep -E '^MARK$' /proc/net/ip_tables_targets)" ]; then
+                if $iptable -j MARK -h 2>/dev/null | grep -q '\--set-mark'; then
                     JUMP="MARK --set-mark $fwmark" #跳转劫持的具体命令
                     start_ipt_route iptables mangle OUTPUT shellcrash_mark_out all
                     $iptable -t mangle -A PREROUTING -m mark --mark $fwmark -p tcp -j TPROXY --on-port $tproxy_port
@@ -234,7 +234,7 @@ start_iptables() { #iptables配置总入口
                 JUMP="TPROXY --on-port $tproxy_port --tproxy-mark $fwmark" #跳转劫持的具体命令
                 [ "$lan_proxy" = true ] && start_ipt_route ip6tables mangle PREROUTING shellcrashv6_mark all
                 [ "$local_proxy" = true ] && {
-                    if [ -n "$(grep -E '^MARK$' /proc/net/ip6_tables_targets)" ]; then
+                    if $ip6table -j MARK -h 2>/dev/null | grep -q '\--set-mark'; then
                         JUMP="MARK --set-mark $fwmark" #跳转劫持的具体命令
                         start_ipt_route ip6tables mangle OUTPUT shellcrashv6_mark_out all
                         $ip6table -t mangle -A PREROUTING -m mark --mark $fwmark -p tcp -j TPROXY --on-port $tproxy_port

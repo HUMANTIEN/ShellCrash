@@ -106,12 +106,11 @@ else
     COMMAND='"/bin/sh $CRASHDIR/starts/core_launch.sh $TMPDIR/CrashCore -d $BINDIR -f $TMPDIR/config.yaml"'
 fi
 setconfig COMMAND "$COMMAND" "$COMMAND_FILE"
-#设置防火墙执行模式
-grep -q 'firewall_mod' "$CRASHDIR/configs/ShellClash.cfg" 2>/dev/null || {
-    firewall_mod=iptables
-    nft add table inet shellcrash 2>/dev/null && firewall_mod=nftables
-    setconfig firewall_mod $firewall_mod
-}
+#旧配置稍后迁移；不要覆盖已经保存的后端。
+if ! grep -qE '^firewall_mod=(iptables|nftables)$' "$CFG_PATH" "$CRASHDIR/configs/ShellClash.cfg" 2>/dev/null; then
+    . "$CRASHDIR/libs/openwrt_dependencies.sh"
+    setconfig firewall_mod "$(shellcrash_default_firewall)"
+fi
 #设置更新地址
 case "$url" in
     https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev)

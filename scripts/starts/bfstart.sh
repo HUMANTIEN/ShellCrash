@@ -122,6 +122,12 @@ if [ "$redir_mod" = Ebpf ]; then
     ebpf_validate_config && ebpf_dependencies_prepare && ebpf_preflight || exit 1
     rm -f "$TMPDIR"/ebpf.status "$TMPDIR"/ebpf-start.log
 fi
+# The selected mode is known now; do not install modules for unused modes.
+if [ "$redir_mod" != Ebpf ] && [ -f /etc/openwrt_release ]; then
+    . "$CRASHDIR/libs/openwrt_dependencies.sh" || exit 1
+    [ -n "$firewall_mod" ] || firewall_mod=$(shellcrash_default_firewall)
+    openwrt_check_dependencies || exit 1
+fi
 #检查内核配置文件
 if [ ! -f "$core_config" ]; then
     if [ -n "$Url" -o -n "$Https" ]; then
@@ -194,7 +200,7 @@ fi
     fi
 }
 #加载系统内核组件
-[ "$redir_mod" = "Tun" -o "$redir_mod" = "Mix" ] && ckcmd modprobe && modprobe tun 2>/dev/null
+[ ! -f /etc/openwrt_release ] && { [ "$redir_mod" = "Tun" ] || [ "$redir_mod" = "Mix" ]; } && ckcmd modprobe && modprobe tun 2>/dev/null
 #清理debug日志
 rm -rf /tmp/ShellCrash/debug.log
 rm -rf "$CRASHDIR"/debug.log

@@ -34,6 +34,7 @@ jobs:
           sh tests/test_ebpf_lan.sh
           sh tests/test_ebpf_dns_menu.sh
           sh tests/test_ebpf_openwrt.sh
+          sh tests/test_openwrt_dependencies.sh
           sh tests/test_ebpf_linux_dependencies.sh
           sh tests/test_ebpf_runtime.sh
           sh tests/test_ebpf_controller.sh

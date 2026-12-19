@@ -284,7 +284,8 @@ set_redir_config() {
 }
 
 redir_tun_supported() {
-    [ -e /dev/net/tun ] || ip tuntap >/dev/null 2>&1 || modprobe tun 2>/dev/null
+    # On OpenWrt the startup check installs the matching kmod after selection.
+    [ -f /etc/openwrt_release ] || [ -e /dev/net/tun ] || ip tuntap >/dev/null 2>&1 || modprobe tun 2>/dev/null
 }
 
 # 路由模式设置
@@ -350,7 +351,10 @@ set_redir_mod() {
             fi
             ;;
         3)
-            if [ "$firewall_mod" = "iptables" ]; then
+            if [ -f /etc/openwrt_release ] && [ "$systype" != mi_snapshot ]; then
+                redir_mod=Tproxy
+                set_redir_config
+            elif [ "$firewall_mod" = "iptables" ]; then
                 if [ -f /etc/init.d/qca-nss-ecm ] && [ "$systype" = "mi_snapshot" ]; then
                     read -r -p "$XIAOMI_QOS(1/0)> " res
                     [ "$res" = '1' ] && {
@@ -415,7 +419,7 @@ set_redir_mod() {
                 continue
             fi
             if [ "$firewall_mod" = 'iptables' ]; then
-                if nft add table inet shellcrash 2>/dev/null; then
+                if [ -f /etc/openwrt_release ] || nft list tables >/dev/null 2>&1; then
                     firewall_mod=nftables
                     redir_mod=Redir
                     setconfig redir_mod $redir_mod
@@ -423,7 +427,7 @@ set_redir_mod() {
                     msg_alert "\033[31m$FW_NO_NFTABLES\033[0m"
                 fi
             elif [ "$firewall_mod" = 'nftables' ]; then
-                if ckcmd iptables; then
+                if [ -f /etc/openwrt_release ] || ckcmd iptables; then
                     firewall_mod=iptables
                     redir_mod=Redir
                     setconfig redir_mod $redir_mod

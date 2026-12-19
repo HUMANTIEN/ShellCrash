@@ -49,7 +49,8 @@ ebpf_dependencies_prepare() (
             ip-tiny) command -v ip >/dev/null 2>&1 ;;
             binutils) command -v go >/dev/null 2>&1 || command -v strings >/dev/null 2>&1 ;;
             curl) command -v curl >/dev/null 2>&1 ;;
-            ca-bundle) [ -f "$root/etc/ssl/certs/ca-certificates.crt" ] && [ -s "$root/etc/ssl/certs/ca-certificates.crt" ] ;;
+            ca-bundle) [ -s "$root/etc/ssl/certs/ca-certificates.crt" ] ;;
+            nftables-nojson) nft list tables >/dev/null 2>&1 || iptables -S INPUT >/dev/null 2>&1 ;;
         esac
     }
 
@@ -70,34 +71,17 @@ ebpf_dependencies_prepare() (
             [ "$firewall_area" = 2 ] || required="$required kmod-veth"
         fi
 
+        if [ "$purpose" != core ] && [ -n "${ebpf_controller_host:-}" ]; then
+            required="$required nftables-nojson"
+        fi
         set --
         for package in $required; do
             openwrt_package_ready "$package" || set -- "$@" "$package"
         done
         [ "$#" -ne 0 ] || return 0
 
-        if [ -f "$root/lib/apk/db/installed" ] && command -v apk >/dev/null 2>&1; then
-            manager=apk
-            install_action=add
-        elif [ -f "$root/usr/lib/opkg/status" ] && command -v opkg >/dev/null 2>&1; then
-            manager=opkg
-            install_action=install
-        else
-            logger "未找到 OpenWrt 原生包管理器，请手动安装 eBPF 依赖：$*" 31
-            return 1
-        fi
-        version=$("$manager" --version 2>/dev/null) || version=
-        logger "OpenWrt $manager${version:+ ($version)}：安装 eBPF 依赖：$*" 33
-
-        # Keep the firmware's repository, signing and kernel ABI policy unchanged.
-        if ! "$manager" update; then
-            logger "OpenWrt $manager 更新软件源失败，请检查固件配置和网络！" 31
-            return 1
-        fi
-        if ! "$manager" "$install_action" "$@"; then
-            logger "OpenWrt $manager 安装 eBPF 依赖失败：$*（内核模块需与当前固件匹配）" 31
-            return 1
-        fi
+        . "$CRASHDIR/libs/openwrt_packages.sh" || return 1
+        openwrt_install_packages "$root" eBPF "$@" || return 1
         for package do
             if ! openwrt_package_ready "$package"; then
                 logger "OpenWrt 已安装 eBPF 依赖，但当前无法使用：$package" 31

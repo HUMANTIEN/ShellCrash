@@ -1,6 +1,20 @@
 #!/bin/sh
 # Copyright (C) Juewuy
 
+if [ "${1:-}" = --standalone ]; then
+    CRASHDIR=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd) || exit 1
+    . "$CRASHDIR/libs/get_config.sh"
+    . "$CRASHDIR/libs/check_cmd.sh"
+    . "$CRASHDIR/libs/logger.sh"
+fi
+if [ "${redir_mod:-}" != Ebpf ] && [ -f /etc/openwrt_release ]; then
+    . "$CRASHDIR/libs/openwrt_dependencies.sh" || exit 1
+    [ -n "${firewall_mod:-}" ] || firewall_mod=$(shellcrash_default_firewall)
+    if [ "${firewall_area:-}" = 5 ]; then
+        openwrt_check_dependencies || exit 1
+    fi
+fi
+
 #停止旧的IPv6前缀监听，避免防火墙重建期间并发更新
 [ -f "$CRASHDIR"/starts/fw_ipv6_watch.sh ] && /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh stop
 # eBPF 的透明代理与路由由 mihomo 管理，禁止叠加旧防火墙劫持。

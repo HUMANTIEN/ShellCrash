@@ -30,6 +30,8 @@
 
 Original author: [Juewuy](https://github.com/juewuy/ShellCrash) · Fork contributor: Humeism.
 
+**OpenWrt dependencies:** Startup detects APK or opkg and installs missing tools or modules for the selected mode and nftables/iptables backend. Tun/Mix checks TUN, TProxy checks the configured backend, and eBPF uses its own data-plane checks. ShellCrash uses only the configured repositories and stops on kernel incompatibility; it does not force a kernel upgrade, replace dnsmasq, or install OpenClash, LuCI or Ruby.
+
 ### Install the eBPF-enabled fork
 
 The eBPF integration is on this fork's `dev` branch. Log in to the device with SSH as root and install from this fork, not the upstream repository:

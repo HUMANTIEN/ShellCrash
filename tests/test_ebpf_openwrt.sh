@@ -40,6 +40,7 @@ case "${0##*/}" in
         [ "$TEST_FAILURE" = module ] || "$TEST_MKDIR" -p "$TEST_ROOT/sys/module/$1"
         ;;
     apk|opkg)
+        case "$1" in --simulate|--noaction) exit 0 ;; esac
         printf '%s %s\n' "${0##*/}" "$*" >> "$TEST_ROOT/transactions"
         case "$1" in
             --version)
@@ -87,6 +88,8 @@ fixture() {
     : > "$TEST_ROOT/etc/openwrt_release"
     : > "$TEST_ROOT/transactions"
     : > "$TEST_ROOT/probes"
+    mkdir -p "$CRASHDIR/libs"
+    cp "$repo/scripts/libs/openwrt_packages.sh" "$CRASHDIR/libs/"
     echo 'manual core' > "$CRASHDIR/CrashCore.ebpf"
     commands grep gzip uname apk opkg modprobe awk sha256sum
     firewall_area=2
