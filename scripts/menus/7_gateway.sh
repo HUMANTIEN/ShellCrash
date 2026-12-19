@@ -84,7 +84,7 @@ gateway() {
 }
 
 set_ebpf_controller() {
-    local address token
+    local address secret=''
     . "$CRASHDIR/libs/controller.sh" || return 1
     . "$CRASHDIR/libs/get_config.sh"
     comp_box "$GW_EBPF_CONTROLLER" "$GW_EBPF_CONTROLLER_HELP" "$GW_EBPF_CONTROLLER_INPUT"
@@ -97,21 +97,9 @@ set_ebpf_controller() {
                 msg_alert "$GW_EBPF_CONTROLLER_INVALID"
                 return 1
             fi
-            if ! ebpf_controller_secret_valid "$secret"; then
-                if command -v od >/dev/null 2>&1 && command -v tr >/dev/null 2>&1; then
-                    token=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
-                elif command -v openssl >/dev/null 2>&1; then
-                    token=$(openssl rand -hex 24 2>/dev/null)
-                else
-                    msg_alert "$GW_EBPF_CONTROLLER_NO_RANDOM"
-                    return 1
-                fi
-                if ! ebpf_controller_secret_valid "$token" || ! setconfig secret "$token"; then
-                    common_failed
-                    return 1
-                fi
-                secret=$token
-                msg_alert "$GW_EBPF_CONTROLLER_KEY"
+            if ! ebpf_controller_secret_valid "${secret:-}"; then
+                msg_alert "$GW_EBPF_CONTROLLER_SECRET_REQUIRED"
+                return 1
             fi
             ;;
     esac

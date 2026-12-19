@@ -112,4 +112,50 @@ grep -Fq -- '-A SC_EBPF_API ! -i lo -d 192.168.50.1 -p tcp --dport 9090 -j DROP'
 for invalid in '' '0.0.0.0/0' 'fd00::/64' '192.168.50.0/33'; do
     if (ebpf_source_cidrs=$invalid; ebpf_controller_firewall_allow); then exit 1; fi
 done
+# The LAN menu reuses the panel's saved secret and never generates or saves one.
+(
+    mkdir -p "$CRASHDIR/menus"
+    for helper in check_cmd gen_base64 get_config set_config; do
+        cp "$root/scripts/libs/$helper.sh" "$CRASHDIR/libs/"
+    done
+    cp "$root/scripts/menus/check_port.sh" "$CRASHDIR/menus/"
+    GT_CFG_PATH="$work/gateway.cfg"
+    : >"$GT_CFG_PATH"
+    printf 'dns_proxy_server=\n' >"$CRASHDIR/configs/command.env"
+    cfg="$CRASHDIR/configs/ShellCrash.cfg"
+    . "$CRASHDIR/libs/set_config.sh"
+    load_lang() { . "$root/scripts/lang/chs/$1.lang"; }
+    comp_box() { printf '%s\n' "$@"; }
+    msg_alert() { printf '%s\n' "$@"; }
+    . "$root/scripts/menus/7_gateway.sh"
+    gen_random() { : >"$work/random-called"; return 1; }
+    for existing in '' short; do
+        printf 'ebpf_controller_host=\ndns_nameserver=1.1.1.1\n' >"$cfg"
+        [ -z "$existing" ] || printf 'secret=%s\n' "$existing" >>"$cfg"
+        cp "$cfg" "$work/config-before"
+        if set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
+192.168.50.1
+EOF_ADDRESS
+        then
+            echo 'LAN panel accepted a missing or weak secret' >&2
+            exit 1
+        fi
+        cmp "$work/config-before" "$cfg"
+        grep -Fq '功能设置 (2) → 端口设置 (6) → 设置面板访问密码 (6)' "$work/menu"
+    done
+    printf 'secret=test_secret_0123456789\ndns_nameserver=1.1.1.1\n' >"$cfg"
+    set_ebpf_controller >"$work/menu" <<'EOF_ADDRESS'
+192.168.50.1
+EOF_ADDRESS
+    grep -qx 'ebpf_controller_host=192.168.50.1' "$cfg"
+    grep -qx 'secret=test_secret_0123456789' "$cfg"
+    grep -Fq 'http://192.168.50.1:9090/ui/' "$work/menu"
+    setconfig secret ''
+    set_ebpf_controller >"$work/menu" <<'EOF_LOOPBACK'
+0
+EOF_LOOPBACK
+    grep -qx 'ebpf_controller_host=' "$cfg"
+    grep -qx 'secret=' "$cfg"
+    [ ! -e "$work/random-called" ]
+)
 printf 'eBPF controller LAN binding and firewall tests passed\n'
