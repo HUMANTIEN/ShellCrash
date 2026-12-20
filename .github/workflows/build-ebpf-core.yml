@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  MIHOMO_REVISION: 52d9b6b120824f0ab1c434a92d598e264dff87a4
+  MIHOMO_REVISION: 918398a227f448d78baba844aba8d6e860d80f04
 
 jobs:
   build:
@@ -46,16 +46,26 @@ jobs:
           go-download-base-url: https://github.com/MetaCubeX/go/releases/download/build
           go-version: '1.26'
           cache-dependency-path: mihomo/go.sum
+      - name: Verify upstream eBPF integration
+        working-directory: mihomo
+        run: |
+          go list -mod=readonly -m github.com/CHIZI-0618/sing-ebpf
+          go test -mod=readonly -count=1 -tags with_gvisor,with_ebpf ./listener/sing_ebpf
+          go test -mod=readonly -count=1 -tags with_gvisor,with_ebpf ./listener ./dns \
+            -run '^(TestEBPFDNSAnswerPolicyYAML|TestDNSAnswerPolicy)'
       - name: Build static Mihomo with eBPF
         working-directory: mihomo
         run: |
           mkdir -p ../dist
-          go build -tags with_gvisor,with_ebpf -trimpath \
+          go build -mod=readonly -tags with_gvisor,with_ebpf -trimpath \
             -ldflags "-s -w -X github.com/metacubex/mihomo/constant.Version=HUMANTIEN-Alpha-${MIHOMO_REVISION:0:12}" \
             -o ../dist/CrashCore.ebpf .
       - name: Verify version and embedded build tags
         run: |
           . scripts/libs/ebpf_core.sh
+          # Test a candidate before changing the client download pin. The pin
+          # and official asset digests are updated only after publication.
+          EBPF_CORE_RELEASE="ebpf-core-${MIHOMO_REVISION:0:12}"
           version=$(dist/CrashCore.ebpf -v)
           printf '%s\n' "$version"
           [[ "$version" == "Mihomo Meta HUMANTIEN-Alpha-${MIHOMO_REVISION:0:12} linux $GOARCH with "* ]]
