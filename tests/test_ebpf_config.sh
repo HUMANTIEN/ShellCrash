@@ -80,7 +80,12 @@ done
     contains "        - 'fd7a:115c:a1e0:88::/64'" "$TMPDIR/tail.yaml"
     contains "        - 'fd7a:115c:a1e0::2/128'" "$TMPDIR/tail.yaml"
     ! grep -q 'br-lan\|192.168.0.0/16' "$TMPDIR/tail.yaml" || fail 'LAN selectors leaked into Tailnet'
-    ! grep -q 'default-interface: true' "$TMPDIR/listeners.yaml" || fail 'default interface can overlap with tailscale0'
+    contains '      default-interface: false' "$TMPDIR/tail.yaml"
+    awk '/^  - name: / { name=$3 } name=="shellcrash-ebpf" {print}' "$TMPDIR/listeners.yaml" >"$TMPDIR/lan.yaml"
+    contains '      data-plane: packet_rewrite' "$TMPDIR/lan.yaml"
+    contains '      default-interface: true' "$TMPDIR/lan.yaml"
+    contains "        - 'br-lan'" "$TMPDIR/lan.yaml"
+    ! grep -q 'tailscale0\|100.100.88.0/24' "$TMPDIR/lan.yaml" || fail 'Tailnet selectors leaked into LAN'
     assert_rejected ebpf_check_tailscale_core /dev/null
     printf '#!/bin/sh\nprintf "Use tags: with_ebpf,ebpf_strict_source\\n"\n' >"$TMPDIR/tags"
     chmod +x "$TMPDIR/tags"

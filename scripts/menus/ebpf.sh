@@ -46,7 +46,7 @@ ebpf_menu_validate() (
 set_ebpf_mode() {
     local target_scope feedback
     ebpf_menu_check || return 1
-    target_scope=$(ebpf_menu_target_scope)
+    target_scope=${2:-$(ebpf_menu_target_scope)}
     if ! feedback=$(ebpf_menu_validate "$target_scope" "${1:-}" 2>&1); then
         msg_alert -t 3 "\033[31m$feedback\033[0m" "$SET_EBPF_ADVANCED_HINT"
         return 1
@@ -58,6 +58,28 @@ set_ebpf_mode() {
     firewall_area=$target_scope
     redir_mod=Ebpf
     ebpf_menu_success "$feedback"
+}
+
+choose_ebpf_mode() {
+    local choice current
+    ebpf_menu_check || return 1
+    current=$(ebpf_menu_scope_label "$(ebpf_menu_target_scope)")
+    comp_box "$SET_REDIR_EBPF — $SET_EBPF_SCOPE" "$SET_FW_AREA_CURRENT$current"
+    if [ -n "${ebpf_tailscale_clients:-}" ]; then
+        tui_choice 1 "$SET_EBPF_SHARED"
+        content_line "$SET_EBPF_TAILSCALE_SCOPE_NOTE"
+    else
+        tui_choice 1 "$SET_EBPF_SHARED"
+        tui_choice 2 "$SET_EBPF_LOCAL"
+        tui_choice 3 "$SET_EBPF_HYBRID"
+    fi
+    btm_box "0) $COMMON_BACK"
+    read -r -p "$COMMON_INPUT> " choice || return 0
+    case "$choice" in
+        ''|0) return 0 ;;
+        1|2|3) set_ebpf_mode "${1:-}" "$choice" ;;
+        *) errornum; return 1 ;;
+    esac
 }
 
 set_ebpf_scope() {

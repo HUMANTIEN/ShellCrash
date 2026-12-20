@@ -354,8 +354,6 @@ ebpf_write_listener() (
     local_dns_ipv6=$(ebpf_dns_ipv6_policy local)
     shared_dns_ipv6=$(ebpf_dns_ipv6_policy shared)
     local_plane=${ebpf_local_plane:-tc}
-    use_default_interface=true
-    ebpf_tailscale_enabled && use_default_interface=false
     set -f
     {
         cat <<EOF
@@ -383,7 +381,9 @@ EOF
       bypass-private-address: true
 EOF
         if [ "$shared_enabled" = true ]; then
-            printf '      default-interface: %s\n      interface:\n' "$use_default_interface"
+            # Keep the explicitly selected LAN when it is also the uplink.
+            # The explicit interface list rejects tailscale0 above.
+            printf '      default-interface: true\n      interface:\n'
             for iface in $ebpf_interfaces; do printf "        - '%s'\n" "$iface"; done
             printf '      include-source-cidr:\n'
             for cidr in $ebpf_source_cidrs; do printf "        - '%s'\n" "$cidr"; done

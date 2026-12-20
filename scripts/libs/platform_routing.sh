@@ -12,11 +12,26 @@ platform_target() {
         ea_store) printf '%s' "${platform_ea_store:-}" ;;
         ubisoft_store) printf '%s' "${platform_ubisoft_store:-}" ;;
         battlenet_store) printf '%s' "${platform_battlenet_store:-}" ;;
+        default_group) printf '%s' "${platform_default_group:-}" ;;
     esac
 }
 
+platform_effective_target() {
+    local explicit
+    explicit=$(platform_target "$1"; printf .)
+    explicit=${explicit%.}
+    if [ -n "$explicit" ]; then
+        printf '%s' "$explicit"
+    elif [ -n "${platform_default_group:-}" ]; then
+        case "$1" in
+            steam_downloads) printf 'DIRECT' ;;
+            *) printf '%s' "$platform_default_group" ;;
+        esac
+    fi
+}
+
 platform_routing_enabled() {
-    [ -n "${platform_steam_web:-}${platform_steam_downloads:-}${platform_epic_store:-}${platform_ea_store:-}${platform_ubisoft_store:-}${platform_battlenet_store:-}" ]
+    [ -n "${platform_default_group:-}${platform_steam_web:-}${platform_steam_downloads:-}${platform_epic_store:-}${platform_ea_store:-}${platform_ubisoft_store:-}${platform_battlenet_store:-}" ]
 }
 
 # Read the group names from the same block sequence used by the merger. Recognize
@@ -163,7 +178,7 @@ platform_prepare_yaml() (
         key="platform_$id"
         # Command substitution removes trailing newlines; preserve the exact
         # persisted value so a malformed multiline name cannot pass validation.
-        target=$(platform_target "$id"; printf .)
+        target=$(platform_effective_target "$id"; printf .)
         target=${target%.}
         [ -n "$target" ] || continue
         if [ "$target" != DIRECT ]; then

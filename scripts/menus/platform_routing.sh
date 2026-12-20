@@ -4,6 +4,7 @@
 
 platform_menu_label() {
     case "$1" in
+        default_group) printf '%s' "$CORECFG_PLATFORM_PRESET" ;;
         steam_web) printf '%s' "$CORECFG_PLATFORM_STEAM_WEB" ;;
         steam_downloads) printf '%s' "$CORECFG_PLATFORM_STEAM_DOWNLOADS" ;;
         epic_store) printf '%s' "$CORECFG_PLATFORM_EPIC_STORE" ;;
@@ -33,7 +34,11 @@ platform_menu_set() {
         groups=$(platform_menu_targets)
     fi
     comp_box "$(platform_menu_label "$id")" "$CORECFG_PLATFORM_SELECT"
-    tui_choice 1 "$CORECFG_PLATFORM_UNSET"
+    if [ "$id" = default_group ]; then
+        tui_choice 1 "$CORECFG_PLATFORM_PRESET_OFF"
+    else
+        tui_choice 1 "$CORECFG_PLATFORM_UNSET"
+    fi
     if [ "${crashcore:-}" = meta ] && [ "${disoverride:-}" != 1 ]; then
         tui_choice 2 DIRECT
         number=2
@@ -91,10 +96,12 @@ set_platform_routing() {
     load_lang 2_settings
     while true; do
         comp_box "$CORECFG_PLATFORM_TITLE" "$CORECFG_PLATFORM_HINT"
+        target=$(platform_target default_group | LC_ALL=C tr -d '[:cntrl:]')
+        tui_choice a "$CORECFG_PLATFORM_PRESET: ${target:-$CORECFG_PLATFORM_PRESET_OFF}"
         number=0
         for id in $(platform_ids); do
             number=$((number + 1))
-            target=$(platform_target "$id" | LC_ALL=C tr -d '[:cntrl:]')
+            target=$(platform_effective_target "$id" | LC_ALL=C tr -d '[:cntrl:]')
             printf ' %s) %s: %s\n' "$number" "$(platform_menu_label "$id")" "${target:-$CORECFG_PLATFORM_UNSET}"
         done
         tui_choice l "$SET_MENU_LEIGOD"
@@ -102,6 +109,7 @@ set_platform_routing() {
         read -r -p "$COMMON_INPUT> " choice || return 0
         case "$choice" in
             ''|0) return 0 ;;
+            a) platform_menu_set default_group ;;
             l) . "$CRASHDIR/menus/leigod.sh" && set_leigod ;;
             [1-6])
                 set -- $(platform_ids)

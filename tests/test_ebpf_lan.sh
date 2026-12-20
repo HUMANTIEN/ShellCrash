@@ -198,7 +198,7 @@ load_lang() { :; }
 . "$CRASHDIR/menus/2_settings.sh"
 setconfig() { printf '%s=%s\n' "$1" "$2" >>"$CFG_PATH"; }
 btm_box() { :; }
-comp_box() { :; }
+comp_box() { content_line "$*"; }
 top_box() { :; }
 msg_alert() { content_line "$*"; }
 common_success() { :; }
@@ -249,6 +249,7 @@ redir_mod=Ebpf'
     : >"$CFG_PATH"
     set_redir_mod >"$menu_output" <<'EOF'
 a
+3
 1
 0
 EOF
@@ -278,6 +279,7 @@ done
     : >"$CFG_PATH"
     set_redir_mod >"$menu_output" <<'EOF'
 a
+0
 b
 4
 docker0
@@ -303,11 +305,22 @@ ebpf_source_cidrs='172.17.0.0/16'
 ebpf_cgroup_path=''
 ebpf_local_plane=tc"
     [ "$redir_mod" = Redir ] || fail 'advanced save activated eBPF'
+    : >"$CFG_PATH"
     set_redir_mod >"$menu_output" <<'EOF'
 a
 0
+0
 EOF
-    [ "$redir_mod:$firewall_area" = 'Ebpf:1' ] || fail 'direct activation ignored the saved manual profile'
+    [ ! -s "$CFG_PATH" ] && [ "$redir_mod" = Redir ] || fail 'opening/canceling the picker changed the mode'
+    contains "$SET_EBPF_SCOPE" "$menu_output"
+    set_redir_mod >"$menu_output" <<'EOF'
+a
+1
+0
+EOF
+    expect_saved 'firewall_area=1
+redir_mod=Ebpf'
+    [ "$redir_mod:$firewall_area" = 'Ebpf:1' ] || fail 'scope picker ignored the saved manual profile'
 )
 
 # Scope applies directly in the legacy scope menu, updating only firewall_area.

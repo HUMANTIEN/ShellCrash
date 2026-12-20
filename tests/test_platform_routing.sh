@@ -9,7 +9,7 @@ mkdir -p "$TMPDIR" "$BINDIR" "$CRASHDIR/configs" "$CRASHDIR/yamls" "$CRASHDIR/li
 crashcore=meta
 redir_mod=Tun
 disoverride=0
-unset platform_steam_web platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store
+unset platform_default_group platform_steam_web platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store
 . "$scripts/libs/platform_routing.sh"
 
 cat >"$CRASHDIR/groups" <<'EOF'
@@ -118,6 +118,26 @@ platform_prepare_yaml
 grep -qxF "  - 'RULE-SET,shellcrash-platform-battlenet_store,DIRECT'" "$TMPDIR/rules.yaml"
 [ "$(wc -l <"$TMPDIR/rule-providers.yaml" | tr -d ' ')" = 1 ]
 
+# The preset fills every unset platform without binding individual LAN devices.
+# Steam downloads stay direct by default, but an explicit choice wins.
+unset platform_battlenet_store
+reset_parts
+platform_default_group='Plain Group'
+platform_prepare_yaml
+for id in steam_web epic_store ea_store ubisoft_store battlenet_store; do
+    grep -qxF " - 'RULE-SET,shellcrash-platform-$id,Plain Group'" "$TMPDIR/rules.yaml"
+done
+grep -qxF " - 'RULE-SET,shellcrash-platform-steam_downloads,DIRECT'" "$TMPDIR/rules.yaml"
+reset_parts
+platform_steam_downloads='Plain Group' platform_epic_store=DIRECT
+platform_prepare_yaml
+grep -qxF " - 'RULE-SET,shellcrash-platform-steam_downloads,Plain Group'" "$TMPDIR/rules.yaml"
+grep -qxF " - 'RULE-SET,shellcrash-platform-epic_store,DIRECT'" "$TMPDIR/rules.yaml"
+unset platform_default_group platform_steam_downloads platform_epic_store
+reset_parts
+platform_prepare_yaml
+parts_unmodified
+
 # Exercise the real configuration menu, persist a group with shell syntax,
 # clear only one choice, and enter/back out of the independent Leigod submenu.
 cp "$scripts/libs/platform_routing.sh" "$scripts/libs/leigod.sh" "$scripts/libs/ebpf_lan.sh" "$CRASHDIR/libs/"
@@ -171,4 +191,18 @@ set_platform_routing >/dev/null <<'EOF'
 EOF
 [ -z "$platform_steam_web" ]
 [ "$platform_steam_downloads" = DIRECT ]
-printf 'Platform routing selection, quoting, validation and precedence passed\n'
+set_platform_routing >/dev/null <<'EOF'
+a
+3
+0
+EOF
+[ "$platform_default_group" = 'Plain Group' ]
+( unset platform_default_group; . "$config"; [ "$platform_default_group" = 'Plain Group' ] )
+set_platform_routing >/dev/null <<'EOF'
+a
+1
+0
+EOF
+[ -z "$platform_default_group" ]
+[ "$platform_steam_downloads" = DIRECT ]
+printf 'Platform routing selection, quoting, preset and precedence passed\n'

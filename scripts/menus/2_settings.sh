@@ -398,7 +398,7 @@ set_redir_mod() {
             set_redir_config
             ;;
         a)
-            set_ebpf_mode || :
+            choose_ebpf_mode || :
             ;;
         b)
             set_ebpf_advanced || :
