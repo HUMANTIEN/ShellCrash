@@ -128,6 +128,14 @@ if [ "$redir_mod" != Ebpf ] && [ -f /etc/openwrt_release ]; then
     [ -n "$firewall_mod" ] || firewall_mod=$(shellcrash_default_firewall)
     openwrt_check_dependencies || exit 1
 fi
+# Do not silently discard explicitly selected platform rules when changing cores.
+if [ -r "$CRASHDIR/libs/platform_routing.sh" ]; then
+    . "$CRASHDIR/libs/platform_routing.sh" || exit 1
+    if platform_routing_enabled && { [ "$crashcore" != meta ] || [ "$disoverride" = 1 ]; }; then
+        logger '游戏平台分流需要 Mihomo 和配置覆写；请在配置文件管理中清除这些策略，或切回 Mihomo。' 31
+        exit 1
+    fi
+fi
 #检查内核配置文件
 if [ ! -f "$core_config" ]; then
     if [ -n "$Url" -o -n "$Https" ]; then

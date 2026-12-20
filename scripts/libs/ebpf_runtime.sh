@@ -6,6 +6,13 @@ ebpf_preflight() {
         logger 'eBPF 模式需要 Linux/Android root 权限' 31
         return 1
     fi
+    if [ -n "${ebpf_tailscale_clients:-}" ]; then
+        if ! ip link show dev tailscale0 >/dev/null 2>&1 ||
+            [ "$(cat /sys/class/net/tailscale0/type 2>/dev/null)" != 65534 ]; then
+            logger 'eBPF: 找不到三层 tailscale0。请先启动内核 TUN 模式的 Tailscale，再启动 ShellCrash。' 31
+            return 1
+        fi
+    fi
     if [ "$firewall_area" = 1 ] || [ "$firewall_area" = 3 ]; then
         for ebpf_dev in $ebpf_interfaces; do
             if ! ip link show dev "$ebpf_dev" >/dev/null 2>&1; then
@@ -30,7 +37,7 @@ ebpf_preflight() {
 
 # Keep a bounded startup log; drain later output until the core exits.
 ebpf_capture_startup() {
-    awk -v pid="$1" -v logfile="$TMPDIR/ebpf-start.log" -v status="$TMPDIR/ebpf.status" '
+    awk -v pid="$1" -v tailnet="${ebpf_tailscale_clients:-}" -v logfile="$TMPDIR/ebpf-start.log" -v status="$TMPDIR/ebpf.status" '
         function result(state) {
             print state, pid > status
             close(status)
@@ -38,12 +45,17 @@ ebpf_capture_startup() {
         }
         !done {
             if (NR <= 100) { print > logfile; fflush(logfile) }
-            if (index($0, "Listener shellcrash-ebpf listen err:")) {
+            if (index($0, "Listener shellcrash-ebpf listen err:") ||
+                (tailnet != "" && index($0, "Listener shellcrash-tailscale listen err:"))) {
                 if (NR > 100) { print > logfile; fflush(logfile) }
                 result("failed")
-            } else if (index($0, "EBPF[shellcrash-ebpf] proxy listening at:")) {
-                if (NR > 100) { print > logfile; fflush(logfile) }
-                result("ready")
+            } else {
+                if (index($0, "EBPF[shellcrash-ebpf] proxy listening at:")) primary_ready=1
+                if (index($0, "EBPF[shellcrash-tailscale] proxy listening at:")) tail_ready=1
+                if (primary_ready && (tailnet == "" || tail_ready)) {
+                    if (NR > 100) { print > logfile; fflush(logfile) }
+                    result("ready")
+                }
             }
         }
         END { if (!done) result("failed") }

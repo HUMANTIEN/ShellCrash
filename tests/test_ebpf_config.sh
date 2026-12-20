@@ -66,6 +66,28 @@ for firewall_area in 1 2 3; do
     [ "$(grep -c '      dns-mode: respect_policy' "$TMPDIR/listeners.yaml")" -eq 2 ]
     [ "$(grep -c '      ipv6: true' "$TMPDIR/listeners.yaml")" -eq 2 ]
 done
+(
+    firewall_area=1
+    ebpf_tailscale_clients='100.90.33.2/32 fd7a:115c:a1e0::2/128'
+    : >"$TMPDIR/listeners.yaml"
+    ebpf_write_listener
+    awk '/^  - name: / { name=$3 } name=="shellcrash-tailscale" {print}' "$TMPDIR/listeners.yaml" >"$TMPDIR/tail.yaml"
+    contains '      interface: [tailscale0]' "$TMPDIR/tail.yaml"
+    contains '      data-plane: socket_assign' "$TMPDIR/tail.yaml"
+    contains '      strict-source: true' "$TMPDIR/tail.yaml"
+    contains "        - '100.90.33.2/32'" "$TMPDIR/tail.yaml"
+    ! grep -q 'br-lan\|192.168.0.0/16' "$TMPDIR/tail.yaml" || fail 'LAN selectors leaked into Tailnet'
+    ! grep -q 'default-interface: true' "$TMPDIR/listeners.yaml" || fail 'default interface can overlap with tailscale0'
+    assert_rejected ebpf_check_tailscale_core /dev/null
+    printf '#!/bin/sh\nprintf "Use tags: with_ebpf,ebpf_strict_source\\n"\n' >"$TMPDIR/tags"
+    chmod +x "$TMPDIR/tags"
+    ebpf_check_tailscale_core "$TMPDIR/tags" || fail 'compatible Tailnet core rejected'
+    (firewall_area=3; assert_rejected ebpf_validate_config)
+    (ebpf_interfaces=tailscale0; assert_rejected ebpf_validate_config)
+    for bad in 100.90.33.0/24 100.63.33.2/32 100.128.2.2/32 192.168.0.1/32 fd7a:115c:a1e0::/48 '100.90.33.2/32 *'; do
+        (ebpf_tailscale_clients=$bad; assert_rejected ebpf_validate_config)
+    done
+)
 (ebpf_local_plane=cgroup; ebpf_cgroup_path=/sys/fs/cgroup/host.slice; ipv6_redir=OFF; dns_redir=OFF; : >"$TMPDIR/listeners.yaml"; ebpf_write_listener)
 contains '      data-plane: cgroup' "$TMPDIR/listeners.yaml"
 contains "      cgroup-path: '/sys/fs/cgroup/host.slice'" "$TMPDIR/listeners.yaml"

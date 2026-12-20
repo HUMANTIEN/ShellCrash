@@ -43,6 +43,17 @@ printf '%s\n' 'Listener shellcrash-ebpf listen err: permission denied' | ebpf_ca
 if ebpf_wait_ready; then echo 'failed attach accepted' >&2; exit 1; fi
 printf '%s\n' 'EBPF[shellcrash-ebpf] proxy listening at: 127.0.0.1:7890' | ebpf_capture_startup "$$"
 ebpf_wait_ready
+(
+    ebpf_tailscale_clients=100.86.33.2/32
+    lan_ready='EBPF[shellcrash-ebpf] proxy listening at: eBPF'
+    tail_ready='EBPF[shellcrash-tailscale] proxy listening at: eBPF'
+    printf '%s\n' "$lan_ready" | ebpf_capture_startup "$$"
+    if ebpf_wait_ready; then echo 'missing Tailnet listener accepted' >&2; exit 1; fi
+    printf '%s\n' "$lan_ready" 'Listener shellcrash-tailscale listen err: no attachment' | ebpf_capture_startup "$$"
+    if ebpf_wait_ready; then echo 'failed Tailnet listener accepted' >&2; exit 1; fi
+    printf '%s\n' "$tail_ready" "$lan_ready" | ebpf_capture_startup "$$"
+    ebpf_wait_ready
+)
 rm -f "$TMPDIR/ebpf.status"
 # The true core listener log, not generic controller or process readiness.
 # A POSIX FIFO is required on the target Linux system.

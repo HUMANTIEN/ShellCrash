@@ -14,8 +14,9 @@ fi
 . "$CRASHDIR/libs/ebpf_runtime.sh"
 umask 077
 rm -f "$TMPDIR/ebpf.status" "$TMPDIR/ebpf-start.log"
-if [ "${leigod_mode:-OFF}" = ON ]; then
-    /bin/sh "$CRASHDIR/starts/leigod_watch.sh" start "$$" || exit 1
+if [ -s "$TMPDIR/leigod-clients" ]; then
+    /bin/sh "$CRASHDIR/starts/leigod_watch.sh" start "$$" ||
+        printf '%s\n' 'Leigod watcher unavailable; starting Mihomo without it.' >&2
 fi
 fifo="$TMPDIR/ebpf-log.$$"
 mkfifo "$fifo" || exit 1

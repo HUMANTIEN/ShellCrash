@@ -36,7 +36,6 @@ settings() {
         }
         content_line "7) $SET_MENU_IPV6\t\033[36m$ipv6_redir\033[0m"
         content_line "8) $SET_MENU_UDP_BUFFER\t\033[36m$udp_buffer\033[0m"
-        tui_choice 9 "$SET_MENU_LEIGOD \033[36m${leigod_mode:-OFF}\033[0m"
         btm_box "" \
             "a) \033[31m$SET_MENU_RESET\033[0m" \
             "b) \033[36m$SET_MENU_LANG\033[0m" \
@@ -168,9 +167,6 @@ settings() {
                     "$SET_UDP_BUFFER_RESTART"
             fi
             setconfig udp_buffer "$udp_buffer"
-            ;;
-        9)
-            . "$CRASHDIR/menus/leigod.sh" && set_leigod
             ;;
         a)
             BACK_TAR="$CRASHDIR/configs.tar.gz"

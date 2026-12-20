@@ -54,6 +54,7 @@ set_core_config() {
             "c) $CORECFG_MENU_C" \
             "d) $CORECFG_MENU_D" \
             "e) $CORECFG_MENU_E" \
+            "f) $CORECFG_PLATFORM_TITLE" \
             "" \
             "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT_L> " num
@@ -108,6 +109,9 @@ set_core_config() {
                 checkcfg_new=$(cat "$CFG_PATH")
                 [ "$checkcfg" != "$checkcfg_new" ] && checkrestart
             fi
+            ;;
+        f)
+            . "$CRASHDIR/menus/platform_routing.sh" && set_platform_routing
             ;;
         *)
             error_letter

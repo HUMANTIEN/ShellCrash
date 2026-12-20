@@ -1,0 +1,174 @@
+#!/bin/sh
+set -e
+scripts=$(CDPATH= cd -- "$(dirname "$0")/../scripts" && pwd)
+CRASHDIR=$(mktemp -d)
+trap 'rm -rf "$CRASHDIR"' EXIT HUP INT TERM
+TMPDIR="$CRASHDIR/tmp"
+BINDIR="$CRASHDIR/bin"
+mkdir -p "$TMPDIR" "$BINDIR" "$CRASHDIR/configs" "$CRASHDIR/yamls" "$CRASHDIR/libs" "$CRASHDIR/menus"
+crashcore=meta
+redir_mod=Tun
+disoverride=0
+unset platform_steam_web platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store
+. "$scripts/libs/platform_routing.sh"
+
+cat >"$CRASHDIR/groups" <<'EOF'
+  - name: Plain Group # a comment
+    type: select
+  - type: select
+    proxies:
+      - {name: Nested}
+    name: '游戏 O''Reilly $(touch marker); # literal'
+  - {proxies: [DIRECT, 'Quoted, item'], type: select, "name": "Flow \"name\" \\ west"}
+  - # standalone sequence indicator
+    name: '001'
+EOF
+cat >"$CRASHDIR/expected-groups" <<'EOF'
+Plain Group
+游戏 O'Reilly $(touch marker); # literal
+Flow "name" \ west
+001
+EOF
+platform_group_names <"$CRASHDIR/groups" >"$CRASHDIR/groups-got"
+cmp "$CRASHDIR/expected-groups" "$CRASHDIR/groups-got"
+
+cat >"$CRASHDIR/rules" <<'EOF'
+ - DOMAIN,store.steampowered.com,REJECT #自定义规则
+ - DOMAIN,node.example,DIRECT #节点绕过
+ # general rules
+ - GEOSITE,cn,DIRECT
+ - MATCH,Plain Group
+EOF
+printf '    original: {type: file, path: ./original.yaml, behavior: domain}\n' >"$CRASHDIR/providers"
+reset_parts() {
+    cp "$CRASHDIR/groups" "$TMPDIR/proxy-groups.yaml"
+    cp "$CRASHDIR/rules" "$TMPDIR/rules.yaml"
+    cp "$CRASHDIR/providers" "$TMPDIR/rule-providers.yaml"
+}
+parts_unmodified() {
+    cmp "$CRASHDIR/rules" "$TMPDIR/rules.yaml"
+    cmp "$CRASHDIR/providers" "$TMPDIR/rule-providers.yaml"
+}
+reset_parts
+platform_prepare_yaml
+parts_unmodified
+assets="$BINDIR/shellcrash-platform-rules"
+[ ! -e "$assets" ]
+
+# Steam downloads can be DIRECT while Steam web retains the original rules.
+platform_steam_downloads=DIRECT
+platform_prepare_yaml
+if grep -Fq 'shellcrash-platform-steam_web' "$TMPDIR/rule-providers.yaml"; then exit 1; fi
+grep -qxF " - 'RULE-SET,shellcrash-platform-steam_downloads,DIRECT'" "$TMPDIR/rules.yaml"
+grep -qxF "  - '+.steamcontent.com'" "$assets/shellcrash-platform-steam_downloads-v1.yaml"
+
+# A malformed/stale route fails before affecting either YAML part, not by
+# silently falling back to DIRECT or by accidentally selecting a proxy node.
+reset_parts
+for bad in Missing Nested 1 'Plain Group,' "$(printf 'Plain Group\n.')"; do
+    platform_steam_web=${bad%.}
+    if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+    grep -Fq 'platform_steam_web must refer to one existing' "$CRASHDIR/error"
+    parts_unmodified
+done
+platform_steam_web='Plain Group'
+printf '  - {name: Plain Group, type: select}\n' >>"$TMPDIR/proxy-groups.yaml"
+if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+parts_unmodified
+reset_parts
+
+# The existing reserved name and a conflicting user asset are both diagnosed.
+printf '    shellcrash-platform-steam_web: {type: file, path: ./mine.yaml, behavior: domain}\n' >>"$TMPDIR/rule-providers.yaml"
+if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+grep -Fq 'reserved provider name shellcrash-platform-steam_web' "$CRASHDIR/error"
+reset_parts
+printf 'do not overwrite\n' >"$assets/shellcrash-platform-steam_web-v1.yaml"
+if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+grep -Fq 'provider file collision' "$CRASHDIR/error"
+grep -qxF 'do not overwrite' "$assets/shellcrash-platform-steam_web-v1.yaml"
+parts_unmodified
+rm "$assets/shellcrash-platform-steam_web-v1.yaml"
+
+platform_steam_web=$(sed -n '2p' "$CRASHDIR/expected-groups")
+platform_epic_store='Flow "name" \ west'
+redir_mod=Ebpf
+platform_prepare_yaml
+cat >"$CRASHDIR/expected-rules" <<'EOF'
+ - DOMAIN,store.steampowered.com,REJECT #自定义规则
+ - DOMAIN,node.example,DIRECT #节点绕过
+ # general rules
+ - 'RULE-SET,shellcrash-platform-steam_web,游戏 O''Reilly $(touch marker); # literal'
+ - 'RULE-SET,shellcrash-platform-steam_downloads,DIRECT'
+ - 'RULE-SET,shellcrash-platform-epic_store,Flow "name" \ west'
+ - GEOSITE,cn,DIRECT
+ - MATCH,Plain Group
+EOF
+cmp "$CRASHDIR/expected-rules" "$TMPDIR/rules.yaml"
+grep -qxF "    shellcrash-platform-steam_web: {type: file, behavior: domain, format: yaml, path: './shellcrash-platform-rules/shellcrash-platform-steam_web-v1.yaml'}" "$TMPDIR/rule-providers.yaml"
+grep -qxF "  - 'store.steampowered.com'" "$assets/shellcrash-platform-steam_web-v1.yaml"
+if grep -Eq 'steamcontent|\+\.steampowered|\+\.steamstatic' "$assets/shellcrash-platform-steam_web-v1.yaml"; then exit 1; fi
+grep -qxF "  - 'store.epicgames.com'" "$assets/shellcrash-platform-epic_store-v1.yaml"
+
+# No original rules/provider map also works, with only the chosen category.
+: >"$TMPDIR/rules.yaml"
+: >"$TMPDIR/rule-providers.yaml"
+unset platform_steam_web platform_steam_downloads platform_epic_store
+platform_battlenet_store=DIRECT
+platform_prepare_yaml
+grep -qxF "  - 'RULE-SET,shellcrash-platform-battlenet_store,DIRECT'" "$TMPDIR/rules.yaml"
+[ "$(wc -l <"$TMPDIR/rule-providers.yaml" | tr -d ' ')" = 1 ]
+
+# Exercise the real configuration menu, persist a group with shell syntax,
+# clear only one choice, and enter/back out of the independent Leigod submenu.
+cp "$scripts/libs/platform_routing.sh" "$scripts/libs/leigod.sh" "$scripts/libs/ebpf_lan.sh" "$CRASHDIR/libs/"
+cp "$scripts/menus/platform_routing.sh" "$scripts/menus/leigod.sh" "$CRASHDIR/menus/"
+config="$CRASHDIR/configs/ShellCrash.cfg"
+: >"$config"
+{ printf 'proxy-groups:\n'; cat "$CRASHDIR/groups"; printf 'rules:\n  - MATCH,DIRECT\n'; } >"$CRASHDIR/yamls/config.yaml"
+unset platform_battlenet_store
+load_lang() { . "$scripts/lang/en/$1.lang"; }
+line_break() { :; }
+separator_line() { :; }
+comp_box() { :; }
+btm_box() { :; }
+tui_section() { [ "$1" != "${SET_MENU_LEIGOD:-}" ] || leigod_visited=1; }
+tui_choice() { :; }
+content_line() { :; }
+msg_alert() { :; }
+common_failed() { exit 1; }
+errornum() { exit 1; }
+error_letter() { exit 1; }
+COMMON_INPUT= COMMON_INPUT_L= COMMON_BACK= COMMON_SUCCESS=
+. "$scripts/libs/set_config.sh"
+. "$scripts/menus/6_core_config.sh"
+set_core_config >/dev/null <<'EOF'
+f
+1
+4
+2
+2
+l
+0
+0
+0
+EOF
+[ "$leigod_visited" = 1 ]
+[ "$platform_steam_web" = "$(sed -n '2p' "$CRASHDIR/expected-groups")" ]
+[ "$platform_steam_downloads" = DIRECT ]
+(
+    cd "$CRASHDIR"
+    expected=$platform_steam_web
+    unset platform_steam_web platform_steam_downloads
+    . "$config"
+    [ "$platform_steam_web" = "$expected" ]
+    [ "$platform_steam_downloads" = DIRECT ]
+    [ ! -e marker ]
+)
+set_platform_routing >/dev/null <<'EOF'
+1
+1
+0
+EOF
+[ -z "$platform_steam_web" ]
+[ "$platform_steam_downloads" = DIRECT ]
+printf 'Platform routing selection, quoting, validation and precedence passed\n'

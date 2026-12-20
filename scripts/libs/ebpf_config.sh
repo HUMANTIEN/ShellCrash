@@ -38,12 +38,19 @@ ebpf_validate_config() (
             fi
         fi
     fi
+    ebpf_validate_tailscale_clients "${ebpf_tailscale_clients:-}" || {
+        ebpf_config_error 'Tailscale 客户端必须是空格分隔的 Tailscale IPv4 /32 或 IPv6 /128'; exit 1
+    }
+    if ebpf_tailscale_enabled && [ "$firewall_area" != 1 ]; then
+        ebpf_config_error 'Tailscale 出口接管需要仅 LAN/容器范围，避免拦截 tailscaled 自身的出口连接'; exit 1
+    fi
     [ "$firewall_area" = 2 ] && exit 0
     set -f
     set -- $ebpf_interfaces
     [ "$#" -gt 0 ] || { ebpf_config_error '必须指定下游网络接口'; exit 1; }
     for iface do
         case "$iface" in
+            tailscale0) ebpf_config_error 'tailscale0 必须通过独立的 Tailscale 出口客户端设置接管'; exit 1 ;;
             lo|.|..|*[!a-zA-Z0-9_.-]*) ebpf_config_error "无效的下游接口: $iface"; exit 1 ;;
         esac
         [ "${#iface}" -le 15 ] || { ebpf_config_error "接口名过长: $iface"; exit 1; }
@@ -53,6 +60,30 @@ ebpf_validate_config() (
     # Validate disabled-IPv6 entries too: the core ignores disabled scopes.
     ebpf_validate_cidrs "$@"
 )
+
+# An exact address is required; never capture the entire Tailnet by default.
+ebpf_validate_tailscale_clients() (
+    [ -n "$1" ] || return 0
+    set -f
+    set -- $1
+    [ "$#" -gt 0 ] || return 1
+    for client do
+        case "$client" in
+            100.*/*)
+                octet=${client#100.}; octet=${octet%%.*}
+                case "$octet:${client##*/}" in [6-9][0-9]:32|1[01][0-9]:32|12[0-7]:32) ;; *) exit 1 ;; esac
+                [ "$octet" -ge 64 ] || exit 1
+                ;;
+            [fF][dD]7[aA]:115[cC]:[aA]1[eE]0:*/128) ;;
+            *) exit 1 ;;
+        esac
+    done
+    ebpf_validate_cidrs "$@"
+)
+
+ebpf_tailscale_enabled() {
+    [ -n "${ebpf_tailscale_clients:-}" ]
+}
 
 ebpf_validate_dns_policy() (
     case "$2" in
@@ -142,7 +173,7 @@ ebpf_extract_yaml() {
                 v=scalar(value(s))
                 if(v=="" || index("&*!>|{}[]",substr(v,1,1))) fail("ambiguous listener name or type")
                 if(k=="name") {
-                    if(lname!="" || v=="shellcrash-ebpf") fail("conflicting or duplicate listener name")
+                    if(lname!="" || v=="shellcrash-ebpf" || v=="shellcrash-tailscale") fail("conflicting or duplicate listener name")
                     lname=v
                 } else {
                     if(ltype!="" || v!~/^[a-zA-Z0-9_-]+$/ || v~/^(ebpf|tun|redir|tproxy)$/) fail("conflicting or ambiguous transparent listener type")
@@ -301,6 +332,14 @@ ebpf_check_dns_policy_core() {
     fi
 }
 
+ebpf_check_tailscale_core() {
+    ebpf_tailscale_enabled || return 0
+    if ! "$1" -v 2>/dev/null | awk '/^Use tags:/ { gsub(/,/, " "); for (i=3;i<=NF;i++) if ($i=="ebpf_strict_source") found=1 } END { exit !found }'; then
+        printf '%s\n' 'eBPF: Tailscale 出口接管需要支持 ebpf_strict_source 的专用 Mihomo 核心。' >&2
+        return 1
+    fi
+}
+
 # Append the generated listener body only. merger_yaml adds one heading.
 ebpf_write_listener() (
     ebpf_validate_config || exit 1
@@ -315,6 +354,8 @@ ebpf_write_listener() (
     local_dns_ipv6=$(ebpf_dns_ipv6_policy local)
     shared_dns_ipv6=$(ebpf_dns_ipv6_policy shared)
     local_plane=${ebpf_local_plane:-tc}
+    use_default_interface=true
+    ebpf_tailscale_enabled && use_default_interface=false
     set -f
     {
         cat <<EOF
@@ -342,7 +383,7 @@ EOF
       bypass-private-address: true
 EOF
         if [ "$shared_enabled" = true ]; then
-            printf '      default-interface: true\n      interface:\n'
+            printf '      default-interface: %s\n      interface:\n' "$use_default_interface"
             for iface in $ebpf_interfaces; do printf "        - '%s'\n" "$iface"; done
             printf '      include-source-cidr:\n'
             for cidr in $ebpf_source_cidrs; do printf "        - '%s'\n" "$cidr"; done
@@ -356,6 +397,35 @@ EOF
                             "${profile%%=*}" "${policy%,*}" "${policy#*,}"
                     done
                 fi
+            fi
+        fi
+        if ebpf_tailscale_enabled; then
+            cat <<EOF
+  - name: shellcrash-tailscale
+    type: ebpf
+    network: [tcp, udp]
+    local:
+      enable: false
+    shared:
+      enable: true
+      data-plane: socket_assign
+      interface: [tailscale0]
+      default-interface: false
+      strict-source: true
+      dns-mode: $shared_dns_mode
+      dns-ipv6: ${ebpf_dns_ipv6:-off}
+      ipv6: $ipv6_enabled
+      bypass-private-address: true
+      include-source-cidr:
+EOF
+            for cidr in $ebpf_tailscale_clients; do printf "        - '%s'\n" "$cidr"; done
+            if [ "$shared_dns_mode" != off ] && [ -n "${ebpf_dns_profiles:-}" ]; then
+                printf '      dns-source-policy:\n'
+                for profile in $ebpf_dns_profiles; do
+                    policy=${profile#*=}
+                    printf "        - source-cidr: ['%s']\n          mode: %s\n          ipv6: %s\n" \
+                        "${profile%%=*}" "${policy%,*}" "${policy#*,}"
+                done
             fi
         fi
     } >>"$TMPDIR/listeners.yaml"

@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
-  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -123,7 +123,7 @@ The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and b
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 
-**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
+**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
 
 For other systems or architectures, or for offline installation, place a compatible `CrashCore.ebpf` in that directory yourself. Linux amd64/arm64 builds are also available as artifacts from **Build eBPF core** in Actions (verify `CrashCore.ebpf.sha256`), or build [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) with `with_gvisor,with_ebpf` and retain Go build metadata. Automatic downloads need `curl`, CA certificates, `gzip`, `sha256sum`, and `strings` or Go to check the build tag.
 
@@ -152,7 +152,7 @@ When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or ip
     *) echo 'No prebuilt core for this architecture' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-918398a227f4'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-570136a649de'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"
@@ -164,13 +164,17 @@ When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or ip
 
 Copy the file to the actual ShellCrash installation directory (`$CRASHDIR/CrashCore.ebpf`), without replacing the ordinary core. To return from a custom installation to automatic core management, stop ShellCrash, move the dedicated core and any `.ebpf-core-release` record to a backup location, and restart in eBPF mode. When downloading on a different architecture, select the target architecture manually. See the [Mihomo fork](https://github.com/HUMANTIEN/mihomo) for standalone operation and source builds.
 
-### Leigod game routing (experimental, optional)
+### Tailscale Exit Node (experimental, eBPF-only)
 
-For OpenWrt with Mihomo eBPF LAN-only mode, configuration overrides enabled and the original Leigod plugin using its iptables TProxy backend. Install and authorize the plugin separately. ShellCrash does not modify device authorization or vendor configuration. Dependencies: `jq`, `ip-full`, `iptables`, `iptables-restore` and `netstat`.
+Enable and approve the router's Tailscale Exit Node in kernel TUN mode, leaving Tailscale's own firewall enabled. In **Settings → Routing mode → Advanced settings → Tailscale exit clients (8)**, enter space-separated Tailscale client IPv4 `/32` or IPv6 `/128` addresses. Select eBPF shared-only (LAN/container) scope and restart ShellCrash; then select the exit node on the client. Clear the list and restart to disable. Do not add `tailscale0` to the Ethernet interface list.
 
-Open **Settings (2) → Leigod game routing (9)**, enable the feature and restart. The same menu displays active game IDs and accepts optional mappings to existing Mihomo rule sets, e.g. `game-id:steam` (space-separated; blank clears the mapping). Existing rule priority is preserved for mapped rule sets; unmapped sessions use domain rules provided by Leigod. Game changes update the local rule providers without restarting Mihomo. Disable the feature before changing the eBPF interception scope.
+Requires a dedicated core advertising `ebpf_strict_source`. The TUN uses its own TC `socket_assign` listener while Ethernet keeps `packet_rewrite`. No extra TProxy rules intercept exit traffic. Only selected TCP/UDP sources enter Mihomo's rules, with private destinations bypassed by default. Downstream DNS interception can affect a selected client's Tailnet DNS; disable that interception if you need to preserve it. AAAA is suppressed by default. IPv6 forwarding also depends on the IPv6 interception switch and a usable upstream route. This is not a Tailnet ACL or an IPv6 kill switch.
 
-Only matching IPv4 game traffic is handed off using dedicated routing marks and table 199 (priority 98). Other traffic retains the normal Mihomo rules. Steam HTTPS and UDP handoff have been verified; actual UDP gameplay, other games and supported device authorization remain subject to verification. The feature is disabled by default.
+### Gaming platform routing and optional Leigod
+
+Open **Configuration management → Gaming platform routing (f)**. Keep existing rules, choose `DIRECT`, or select an existing strategy group separately for Steam web/community, Steam downloads, and the Epic, EA, Ubisoft and Battle.net storefronts. Use Mihomo with configuration overrides; neither Tailscale nor Leigod is required. Explicit custom rules take precedence. Domain routing does not guarantee faster downloads, lower game latency or coverage of every game protocol.
+
+**Leigod (l)** on the same page is optional. It requires OpenWrt, eBPF LAN-only mode, the original Leigod plugin using iptables TProxy, plus `jq`, `ip-full`, `iptables`, `iptables-restore`, `ipset` and `netstat`. Bind the device's IPv4 `/32`, e.g. `pc=192.168.50.21/32`, start an authorized game session for that device in the official app, then enable the integration and restart ShellCrash. A flow must match the intercepted LAN scope, bound device, official session and platform rules. Other flows retain their normal rules. Optional game-ID mappings reference existing `RULE-SET` entries; file providers follow session changes without restarting Mihomo. The final vendor handoff still uses TProxy, does not handle Tailnet clients and does not modify vendor configuration. The updated scoping and cleanup have regression tests; no live gameplay or latency claim is made.
 
 ### Use DNS from configuration (disable DNS override)
 

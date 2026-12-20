@@ -31,10 +31,6 @@ ebpf_menu_check() {
 # Leave both stored lists empty so startup can discover the current LAN.
 ebpf_menu_validate() (
     firewall_area=$1
-    if [ "${leigod_mode:-OFF}" = ON ] && [ "$firewall_area" != 1 ]; then
-        printf '%s\n' "$SET_LEIGOD_SCOPE_LOCK" >&2
-        return 1
-    fi
     . "$CRASHDIR/libs/ebpf_config.sh" || return 1
     . "$CRASHDIR/libs/ebpf_lan.sh" || return 1
     if ! ebpf_lan_resolve "${2:-}"; then
@@ -102,6 +98,7 @@ ebpf_menu_save_value() {
 ebpf_advanced_menu() (
     . "$CRASHDIR/libs/ebpf_lan.sh" || return 1
     target_scope=$1
+    tailnet_edited=
     ebpf_local_plane=${ebpf_local_plane:-tc}
     scope_desc=$(ebpf_menu_scope_label "$target_scope")
 
@@ -129,6 +126,7 @@ ebpf_advanced_menu() (
             fi
             content_line "7) $SET_EBPF_CGROUP：\033[36m$cgroup_desc\033[0m"
         fi
+        tui_choice 8 "$SET_EBPF_TAILSCALE: \033[36m${ebpf_tailscale_clients:-$COMMON_UNSET}\033[0m"
         btm_box "a) $SET_EBPF_LAN_AUTO" "h) $SET_EBPF_HELP" "s) $SET_EBPF_APPLY" "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT> " num || return 1
         case "$num" in
@@ -164,6 +162,11 @@ ebpf_advanced_menu() (
                 fi
                 IFS= read -r -p "$COMMON_INPUT> " ebpf_cgroup_path || return 1
                 ;;
+            8)
+                comp_box "$SET_EBPF_TAILSCALE_HINT"
+                IFS= read -r -p "$COMMON_INPUT> " ebpf_tailscale_clients || return 1
+                tailnet_edited=1
+                ;;
             a)
                 ebpf_interfaces= ebpf_source_cidrs=
                 ;;
@@ -187,7 +190,8 @@ ebpf_advanced_menu() (
                 if ebpf_menu_save_value ebpf_interfaces "$ebpf_interfaces" &&
                     ebpf_menu_save_value ebpf_source_cidrs "$ebpf_source_cidrs" &&
                     ebpf_menu_save_value ebpf_cgroup_path "$ebpf_cgroup_path" &&
-                    setconfig ebpf_local_plane "$ebpf_local_plane"; then
+                    setconfig ebpf_local_plane "$ebpf_local_plane" &&
+                    { [ -z "$tailnet_edited" ] || ebpf_menu_save_value ebpf_tailscale_clients "$ebpf_tailscale_clients"; }; then
                     ebpf_menu_success "$feedback"
                     return 0
                 fi

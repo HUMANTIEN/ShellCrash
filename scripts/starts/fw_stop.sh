@@ -6,7 +6,10 @@
 . "$CRASHDIR"/libs/get_config.sh
 . "$CRASHDIR"/libs/check_cmd.sh
 # Stop the optional Leigod integration before removing the eBPF listener.
-[ ! -f "$CRASHDIR/starts/leigod_watch.sh" ] || /bin/sh "$CRASHDIR/starts/leigod_watch.sh" stop || exit 1
+if [ -f "$CRASHDIR/starts/leigod_watch.sh" ]; then
+    /bin/sh "$CRASHDIR/starts/leigod_watch.sh" stop ||
+        printf '%s\n' 'Leigod cleanup failed; continuing ShellCrash shutdown.' >&2
+fi
 #停止IPv6前缀监听
 [ -f "$CRASHDIR"/starts/fw_ipv6_watch.sh ] && /bin/sh "$CRASHDIR"/starts/fw_ipv6_watch.sh stop
 # 上次实际启动的是 Ebpf：不清空传统策略路由表或系统防火墙。

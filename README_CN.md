@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
-  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -123,7 +123,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 3. 本机默认使用 TC（仅默认出口的本机流量，不接管转发包）；可改用 cgroup v2。混合模式选择 cgroup 时必须指定不包含桥接容器的非根 cgroup 路径，避免容器 socket 在到达桥接接口前被重定向。
 4. 保存并重启 ShellCrash。启动状态会检查实际 eBPF 入站就绪日志，失败不会回退到另一种透明代理。诊断文件为运行目录下的 `ebpf-start.log`；配置检测失败可查看 `error.yaml`。
 
-**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
+**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-570136a649de)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
 
 其他系统或架构以及离线安装需手动将兼容的 `CrashCore.ebpf` 放入安装目录。也可从 Actions 的 **Build eBPF core** 下载 Linux amd64/arm64 构建产物（校验 `CrashCore.ebpf.sha256`），或从 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 自行编译 `with_gvisor,with_ebpf` 版本并保留 Go 构建信息。自动下载需要 `curl`、CA 证书、`gzip`、`sha256sum` 和用于检查构建标签的 `strings` 或 Go。
 
@@ -152,7 +152,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
     *) echo '没有对应的预编译核心' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-918398a227f4'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-570136a649de'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"
@@ -164,13 +164,17 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 
 将文件复制到实际 ShellCrash 安装目录（`$CRASHDIR/CrashCore.ebpf`），不要替换普通核心。若要将手动安装的核心切回自动管理，请停止 ShellCrash，将专用核心及已有的 `.ebpf-core-release` 记录移至备份目录，再以 eBPF 模式启动。跨架构预下载时手动选择目标架构的资产。独立运行及源码编译见 [mihomo Fork](https://github.com/HUMANTIEN/mihomo)。
 
-### 雷神游戏分流（实验性，可选）
+### Tailscale Exit Node（实验性，纯 eBPF）
 
-适用于 OpenWrt 上使用 eBPF **仅 LAN** 模式，并且已通过雷神官方 APP 启动加速会话的路由器。此模式不会修改雷神的账号、设备绑定或官方配置文件。Mihomo 根据域名规则选择带独立路由标记的 IPv4 出站，交给雷神当前会话的 TProxy 监听器；普通规则仍按原顺序执行。依赖 `jq`、`ip-full`、`iptables`（与雷神相同的后端）、`iptables-restore` 和 `netstat`。
+先让路由器的 Tailscale 使用内核 TUN、启用并批准 Exit Node，保持 Tailscale 自身防火墙规则。在 **功能设置 → 路由模式 → 高级设置 → Tailscale 出口客户端（8）** 填写需要接管的客户端 Tailscale IP（IPv4 加 `/32`，IPv6 加 `/128`），空格分隔。使用 eBPF 的「仅 LAN/容器」范围，重启 ShellCrash，然后让客户端选用此出口节点。留空并重启即关闭。不要把 `tailscale0` 手动填入 LAN 接口列表。
 
-打开 **功能设置 (2) → 雷神游戏分流 (9)**，选择开启并重启服务。默认关闭；在同一菜单可查看当前会话的游戏 ID，或配置游戏 ID 与已有 `RULE-SET` 的映射（例如 `游戏ID:steam`，多个映射以空格分隔，直接回车清空）。对应配置项为 `leigod_mode` 和 `leigod_rule_map`。匹配已有规则集的位置不变，未映射的会话则从雷神下发的 `s5d`/`s5x` 域名规则自动更新。不将 DNS 专用规则、裸 IP 或端口范围当成域名。切换/停止 APP 会话将更新本地规则提供器，不要求重启核心；同时存在多个无法区分的主机会话时不选择该类出口。切换 eBPF 劫持范围前请先关闭雷神分流。
+需支持 `ebpf_strict_source` 的专用核心。`tailscale0` 单独使用 TC `socket_assign`，LAN 保留 `packet_rewrite`，不会为 Exit Node 新增 TProxy 规则。仅选中客户端的 TCP/UDP 经 Mihomo 规则转发，私有地址默认绕过；选择下游 DNS 劫持可能影响该客户端使用的 Tailnet DNS，如需保留原有 DNS，请关闭对应劫持。默认不生成 AAAA，IPv6 数据接管还受 IPv6 劫持开关和路由器实际出口能力限制。这不是 Tailnet ACL 或防泄露防火墙。
 
-本功能使用 IPv4 路由表 `199`、规则优先级 `98` 和三个独立的 `0x53430001`–`0x53430003` 标记；应确保未被其他服务使用。停止 ShellCrash 时清理自己的资源，不清理雷神规则。恢复原有分流只需将 `leigod_mode=OFF` 后重启。现阶段仅在雷神 iptables TProxy 后端、Steam HTTPS 链路上完成实机验证；其他游戏协议、UDP 游戏服务器和设备授权范围仍需验证。不保证雷神未授权的设备或游戏可被加速。
+### 游戏平台分流与雷神联动
+
+在 **配置文件管理 → 游戏平台分流（f）** 可分别为 Steam 商店/社区、Steam 下载，以及 Epic、EA、Ubisoft、Battle.net 商店选择保留原规则、`DIRECT` 或现有策略组。使用 Mihomo 并开启配置覆写即可，不依赖 Tailscale 或雷神。显式自定义规则优先；没有设置的项目不改变现有分流。这是域名分流，不保证下载或游戏延迟改善，也不覆盖全部游戏域名。
+
+同页的 **雷神联动（l）** 需 OpenWrt、eBPF 仅 LAN 模式和已安装的官方雷神插件（iptables TProxy 后端），以及 `jq`、`ip-full`、`iptables`、`iptables-restore`、`ipset`、`netstat`。填写所选设备的 IPv4 `/32`，例如 `pc=192.168.50.21/32`，在官方 APP 为该设备开启游戏会话，再启用联动并重启 ShellCrash。只有同时符合 LAN 接管范围、绑定设备、官方会话及平台规则的流量才交给雷神；其它流量走原规则。游戏 ID 可映射到已有 `RULE-SET`，会话变化无需重启核心。雷神最后一段仍用 TProxy，不接管 Tailnet 客户端，也不修改雷神账号或配置。新版的设备范围与清理逻辑有回归测试，不宣称真实游戏延迟或 UDP 对局已验证。
 
 ### 使用配置文件 DNS（关闭 DNS 覆写）
 

@@ -1,6 +1,11 @@
 #!/bin/sh
 
 . "$CRASHDIR/libs/leigod.sh"
+. "$CRASHDIR/libs/ebpf_lan.sh"
+
+leigod_menu_validate_clients() (
+    ebpf_lan_resolve && leigod_validate_clients "$1" >/dev/null
+)
 
 leigod_menu_validate_map() {
     local map provider
@@ -14,7 +19,7 @@ leigod_menu_validate_map() {
 }
 
 set_leigod() {
-    local choice next input maps sessions
+    local choice next input maps sessions clients
     while true; do
         line_break
         separator_line "="
@@ -26,6 +31,7 @@ set_leigod() {
         tui_choice 1 "$SET_LEIGOD_TOGGLE: \033[36m${leigod_mode:-OFF}\033[0m"
         tui_choice 2 "$SET_LEIGOD_MAPPING: ${leigod_rule_map:-$SET_EBPF_AUTO}"
         tui_choice 3 "$SET_LEIGOD_SESSIONS"
+        tui_choice 4 "$SET_LEIGOD_CLIENTS: ${leigod_clients:-$COMMON_UNSET}"
         btm_box "" "0) $COMMON_BACK"
         read -r -p "$COMMON_INPUT> " choice || return 0
         case "$choice" in
@@ -37,7 +43,14 @@ set_leigod() {
                         msg_alert "$SET_LEIGOD_REQUIREMENTS"
                         continue
                     fi
-                    maps=$(leigod_mappings | tr '\n' ' ')
+                    if ! leigod_menu_validate_clients "$leigod_clients"; then
+                        msg_alert "$SET_LEIGOD_CLIENTS_INVALID"
+                        continue
+                    fi
+                    if ! maps=$(leigod_mappings); then
+                        msg_alert "$SET_LEIGOD_MAPPING_INVALID"
+                        continue
+                    fi
                     leigod_menu_validate_map "$maps" || continue
                     next=ON
                 fi
@@ -73,6 +86,25 @@ set_leigod() {
                     comp_box "$SET_LEIGOD_SESSIONS" "$sessions"
                 else
                     msg_alert "$SET_LEIGOD_NO_SESSION"
+                fi
+                ;;
+            4)
+                content_line "$SET_LEIGOD_CLIENTS_HINT"
+                IFS= read -r -p "$COMMON_INPUT> " input || return 0
+                if ! clients=$(leigod_bindings "$input"); then
+                    msg_alert "$SET_LEIGOD_CLIENTS_INVALID"
+                    continue
+                fi
+                clients=$(printf '%s\n' "$clients" | awk 'NF {printf "%s%s=%s", sep,$1,$2; sep=" "}')
+                if [ -n "$clients" ] && ! leigod_menu_validate_clients "$clients"; then
+                    msg_alert "$SET_LEIGOD_CLIENTS_INVALID"
+                    continue
+                fi
+                if setconfig leigod_clients "'$clients'"; then
+                    leigod_clients=$clients
+                    msg_alert "$COMMON_SUCCESS" "$SET_LEIGOD_RESTART"
+                else
+                    common_failed
                 fi
                 ;;
             *) errornum ;;
