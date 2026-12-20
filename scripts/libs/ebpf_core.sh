@@ -1,4 +1,4 @@
-EBPF_CORE_RELEASE=ebpf-core-52d9b6b12082
+EBPF_CORE_RELEASE=ebpf-core-918398a227f4
 
 # Recognize an exact tag from mihomo -v or the Go build settings.
 ebpf_core_has_tag() {
@@ -109,8 +109,8 @@ ebpf_core_needs_download() {
 # These are the official compressed asset digests for EBPF_CORE_RELEASE.
 ebpf_core_mirror_digest() {
     case "$EBPF_CORE_RELEASE:$1" in
-        ebpf-core-52d9b6b12082:amd64) printf '%s\n' e3cc3822fd72f46f4029e48a976115901b44b023602a41848ec31ab504f62754 ;;
-        ebpf-core-52d9b6b12082:arm64) printf '%s\n' 14cfbef279012dc97706c6af1f130e7307b636197652825b2dcb3c2a23fe9510 ;;
+        ebpf-core-918398a227f4:amd64) printf '%s\n' 8409860779f20489186e10b178a08c8f0d850b90cdd63f7999ed04ebbd8654c4 ;;
+        ebpf-core-918398a227f4:arm64) printf '%s\n' 0a6861b288f3b878be234eda1acf05808345edf482a50400527450fbe1f8754b ;;
         *) return 1 ;;
     esac
 }
