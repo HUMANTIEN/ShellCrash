@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'scripts/**'
+      - 'install.sh'
+      - 'install_en.sh'
       - 'tests/**'
       - '.github/workflows/ebpf-tests.yml'
   workflow_dispatch:
@@ -20,6 +22,8 @@ jobs:
           persist-credentials: false
       - name: Check shell syntax
         run: |
+          sh -n install.sh
+          sh -n install_en.sh
           for script in scripts/libs/ebpf_*.sh scripts/libs/core_tools.sh scripts/starts/core_launch.sh scripts/starts/bfstart.sh scripts/starts/afstart.sh scripts/starts/clash_modify.sh scripts/starts/check_core.sh scripts/starts/clash_check.sh scripts/starts/fw_start.sh scripts/starts/fw_stop.sh scripts/starts/shellcrash.procd scripts/starts/shellcrash.openrc scripts/menus/ebpf.sh scripts/menus/2_settings.sh scripts/init.sh scripts/start.sh; do
             sh -n "$script"
           done
@@ -31,6 +35,7 @@ jobs:
           sh tests/test_fw_nftables_ipv6.sh
           sh tests/test_ebpf_core.sh
           sh tests/test_github_accel.sh
+          sh tests/test_install_sources.sh
           sh tests/test_ebpf_lan.sh
           sh tests/test_ebpf_dns_menu.sh
           sh tests/test_ebpf_openwrt.sh

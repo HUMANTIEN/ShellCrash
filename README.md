@@ -1,12 +1,8 @@
 <h1 align="center">ShellCrash</h1>
 
 <p align="center">
-  <a target="_blank" href="https://github.com/MetaCubeX/mihomo/releases">
-    <img src="https://img.shields.io/github/release/MetaCubeX/mihomo.svg?style=flat-square&label=Core">
-  </a>
-  <a target="_blank" href="https://github.com/juewuy/ShellCrash/releases">
-    <img src="https://img.shields.io/github/release/juewuy/ShellCrash.svg?style=flat-square&label=ShellCrash&colorB=green">
-  </a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -30,25 +26,87 @@
 
 Original author: [Juewuy](https://github.com/juewuy/ShellCrash) · Fork contributor: Humeism.
 
+## What's new in this fork
+
+The original Mihomo, sing-box, Redir, TProxy, Tun and Mix support is retained.
+
+| Feature | Addition |
+| --- | --- |
+| Mihomo eBPF | Local, side-router, LAN, container and hybrid transparent proxying with [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) and [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf). |
+| Upstream upgrade | sing-ebpf `v0.1.0-beta.6`, TC UDP SOCKMAP/direct lookup fallback, runtime diagnostics, and retained cold-neighbor ARP repair. |
+| LAN detection | Discover downstream interfaces and actual connected CIDRs; identify possible one-arm routers; manually specify container bridges when needed. |
+| DNS | Preserve subscription DNS, independently select local/downstream hijacking, choose Real-IP/Fake-IP per source CIDR, and suppress AAAA or synthesize protected IPv6 answers. |
+| Dashboard | Reuse the panel secret and restrict LAN API access to configured interfaces and IPv4 source networks. The mixed proxy and DNS listeners remain loopback-only. |
+| Maintenance | Detect architectures and distributions, install missing mode-specific dependencies, and verify and update managed amd64/arm64 cores without overwriting manual binaries. |
+| Downloads and menus | Installation and updates support GitHub accelerator prefixes, custom sources and integrated routing, DNS and panel settings in responsive terminal layouts. |
+
+Earlier eBPF releases were tested on ImmortalWrt hardware with isolated local, side-router, hybrid, TCP/UDP and DNS traffic. The beta.6 upgrade passes Linux regression checks and both release builds; its hardware traffic retest is pending.
+
 **OpenWrt dependencies:** Startup detects APK or opkg and installs missing tools or modules for the selected mode and nftables/iptables backend. Tun/Mix checks TUN, TProxy checks the configured backend, and eBPF uses its own data-plane checks. ShellCrash uses only the configured repositories and stops on kernel incompatibility; it does not force a kernel upgrade, replace dnsmasq, or install OpenClash, LuCI or Ruby.
 
 ### Install the eBPF-enabled fork
 
-The eBPF integration is on this fork's `dev` branch. Log in to the device with SSH as root and install from this fork, not the upstream repository:
+OpenWrt, ImmortalWrt, Debian, Ubuntu and Alpine use the same `dev` installation method. Log in with SSH as root. Installing the management scripts does not immediately intercept traffic.
+
+**Direct GitHub installation:**
 
 ```sh
 export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
-curl -fsSL "$url/install_en.sh" -o /tmp/install.sh && sh /tmp/install.sh
+curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 30 -o /tmp/install.sh "$url/install_en.sh" && sh /tmp/install.sh
 ```
 
-On devices with wget only:
+If curl is missing on OpenWrt, install it and the CA bundle from the firmware's repositories (choose the native package manager):
+
+```sh
+# APK
+apk update && apk add curl ca-bundle
+# opkg
+opkg update && opkg install curl ca-bundle
+```
+
+Debian/Ubuntu: `apt-get update && apt-get install curl ca-certificates`. Alpine: `apk add curl ca-certificates`. Curl is recommended; the installer accepts GNU wget with certificate verification and restricted redirects, not an insecure BusyBox wget configuration.
+
+**Installation on networks with slow or blocked GitHub access (including mainland China):**
+
+The following command tries direct access, then the three accelerators, and enables installation-stage fallback. **Running it opts into trusting all three built-in accelerators.** If you trust only one service, use the custom-prefix method below.
+
+```sh
+(
+  export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
+  export GITHUB_ACCEL_AUTO=1
+  installer=$(mktemp /tmp/shellcrash-install.XXXXXX) || exit 1
+  trap 'rm -f "$installer"' EXIT
+  for proxy in '' https://gh-proxy.com/ https://ghfast.top/ https://ghproxy.net/; do
+    echo "Downloading installer: ${proxy:-GitHub direct}"
+    if curl -q -fsSL --proto '=https' --proto-redir '=https' \
+      --connect-timeout 8 --speed-limit 1024 --speed-time 10 --max-time 30 \
+      -o "$installer" "${proxy}${url}/install_en.sh" && [ -s "$installer" ] &&
+      [ "$(head -n 1 "$installer")" = '#!/bin/sh' ] && sh -n "$installer"; then
+      if [ -n "$proxy" ]; then export github_accel=${proxy%/}; fi
+      sh "$installer"
+      exit $?
+    fi
+  done
+  echo 'All sources failed; check your network or use a trusted accelerator.' >&2
+  exit 1
+)
+```
+
+The installer includes `gh-proxy.com`, `ghfast.top` and `ghproxy.net`. After direct access fails, automatic mode prefers the successful bootstrap accelerator, then the remaining sources. The accelerator that successfully delivers the archive is saved in the update settings. Mirror availability may vary.
+
+Use only third-party acceleration services you trust to deliver files executed as root. HTTPS authenticates the connection to the service, not the contents it relays. Prefer direct access when available. To use only one custom accelerator, substitute your trusted domain:
 
 ```sh
 export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
-wget -O /tmp/install.sh "$url/install_en.sh" && sh /tmp/install.sh
+export GITHUB_ACCEL_AUTO=0
+export github_accel='https://mirror.example.com'
+curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 30 \
+  -o /tmp/install.sh "$github_accel/$url/install_en.sh" && sh /tmp/install.sh
 ```
 
-Choose the installation directory and command alias when prompted. Run `. /etc/profile` or reconnect, then launch the selected alias (for example, `crash`). If upgrading an existing installation, back up its configuration and stop the service first. Keep this fork's update source to avoid losing its additional features.
+`GITHUB_ACCEL_AUTO=0` disables the built-in fallback list; without `github_accel` it uses direct access only. Do not append a GitHub URL to the custom prefix.
+
+Choose a download method, installation directory and command alias when prompted. Run `. /etc/profile` or reconnect, then launch the alias (for example, `crash`). Back up existing configurations before upgrading and select overwrite installation to preserve them. Keep this fork's update source.
 
 Import a valid Mihomo configuration or subscription before enabling eBPF below. Linux dependencies and the matching core are installed on the first eBPF startup, not when installing ShellCrash itself.
 
@@ -137,115 +195,16 @@ ShellCrash is designed to be compatible with the vast majority of network device
 * **Other Devices**: Compatible with other devices based on Linux/GNU or Linux/busybox.
 * **Docker**：Compatible with Docker environments (e.g., Synology, PVE, etc.).
 
-> For additional device support, please submit an [Issue](https://github.com/juewuy/ShellCrash/issues) or provide feedback in the [Telegram Group](https://t.me/ShellClash) (please include the device model and the output of the `uname -a` command).
+> For fork-specific device issues, open an [Issue](https://github.com/HUMANTIEN/ShellCrash/issues) with the device model and `uname -a` output, but no subscription credentials. Upstream community: [Telegram Group](https://t.me/ShellClash).
 
 ---
 
-## :hammer_and_wrench: Installation Guide
+## :hammer_and_wrench: Installation and upgrades
 
-> For this fork, use [Install the eBPF-enabled fork](#install-the-ebpf-enabled-fork) above. The following commands refer to the upstream ShellCrash installation and do not include this fork's additions.
-
-> [!TIP]
-> If you encounter connection failures or SSL-related issues, please try switching to an alternative installation mirror.
-
-### Prerequisites
-1. Ensure the device has **SSH** enabled and **Root privileges** obtained (Linux systems with a GUI can use the terminal directly).
-2. Connect to the device using an SSH tool (such as PuTTY, JuiceSSH, or the system's built-in terminal).
-
-### :penguin: Standard Linux Device Installation
-
-> [!IMPORTANT]
-> Please perform the installation as the root user.
-
-> Install via wget (jsDelivr CDN source)
-```sh
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@dev' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install_en.sh \
-  && bash /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-> Or install via curl (Author's private source)
-
-```sh
-export url='https://gh.jwsc.eu.org/dev' && bash -c "$(curl -kfsSl $url/install_en.sh)" && . /etc/profile &> /dev/null
-```
-
-### :satellite: Router Device Installation
-
-**Installation via `curl`:**
-> GitHub Source (Recommended for overseas environments or environments with proxy access)
-```sh
-export url='https://raw.githubusercontent.com/juewuy/ShellCrash/dev' \
-  && sh -c "$(curl -kfsSl $url/install_en.sh)" \
-  && . /etc/profile &> /dev/null
-```
-
-> Or jsDelivr CDN source
-
-```sh
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@dev' \
-  && sh -c "$(curl -kfsSl $url/install_en.sh)" \
-  && . /etc/profile &> /dev/null
-```
-
-> Or Author's private source
-```sh
-export url='https://gh.jwsc.eu.org/dev' && sh -c "$(curl -kfsSl $url/install_en.sh)" && . /etc/profile &> /dev/null
-```
-
-**Installation via `wget`:**
-> GitHub Source (Recommended for overseas environments or environments with proxy access)
-```sh
-export url='https://raw.githubusercontent.com/juewuy/ShellCrash/dev' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install_en.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-> Or jsDelivr CDN source
-```sh
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@dev' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install_en.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-### :pager: Installation for Legacy Devices with Older `wget` Versions
-
-> Author's private HTTP beta source
-```sh
-export url='http://t.jwsc.eu.org' \
-  && wget -q -O /tmp/install.sh $url/install_en.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-
-### :cloud: Virtual Machines
-- **Alpine Linux VM**: It is highly recommended to use an Alpine image for optimal compatibility.
-```sh
-# Install necessary dependencies
-apk add --no-cache wget openrc ca-certificates tzdata nftables iproute2 dcron
-# Execute installation command
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@dev' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install_en.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
- ### :whale: Docker 
-
- Please visit the official Docker image:
-
-- [ShellCrash on Docker Hub](https://hub.docker.com/r/juewuy/shellcrash)
-
-
-### :package: Local Installation
-
-If online installation is not possible, please follow the guide for local installation:
-
-- [Local ShellCrash Installation Tutorial | Juewuy's Blog](https://juewuy.github.io/bdaz)
+- **Routers, standard Linux and Alpine VMs:** use the [fork installation commands above](#install-the-ebpf-enabled-fork), including the acceleration option on restricted networks.
+- **Existing fork installation:** `crash` → Update and support → Update management scripts. Restart the service to upgrade the managed core when needed.
+- **Containers:** the upstream [Docker image](https://hub.docker.com/r/juewuy/shellcrash) belongs to the original project, not this fork. eBPF also requires suitable host kernel and network, BPF, namespace or cgroup privileges.
+- **Offline core:** download the appropriate release asset, verify it and follow the manual core installation above.
 
 ---
 
@@ -262,7 +221,8 @@ crash -h     # View the list of command help
 | Component | Necessity | Description |
 | :--- | :--- | :--- |
 | curl / wget | Mandatory | Required for node saving, online installation, and update operations. |
-| iptables / nftables | Critical | Without these, the script can only run in Pure Mode. |
+| iptables / nftables | Mode-specific | Used by traditional transparent modes; eBPF does not use their interception rules but LAN dashboard access still needs firewall rules. |
+| eBPF / TC / cgroup v2 | Mode-specific | Required according to the selected eBPF data plane and actual kernel capabilities. |
 | crontab | Low | Required for scheduled tasks; otherwise, they will not function. |
 | net-tools | Very Low | Used for automatic port occupancy detection. |
 | ubus / iproute-doc | Very Low | Used for automatically obtaining the local Host address. |
@@ -271,7 +231,8 @@ crash -h     # View the list of command help
 
 ## :link: Related Links
 - FAQ: [Juewuy's Blog](https://juewuy.github.io/chang-jian-wen-ti/)
-- Changelog: [Release History](https://github.com/juewuy/ShellCrash/releases)
+- This fork: [Core releases](https://github.com/HUMANTIEN/ShellCrash/releases) · [Issues](https://github.com/HUMANTIEN/ShellCrash/issues)
+- Upstream: [Juewuy/ShellCrash](https://github.com/juewuy/ShellCrash) · [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf)
 - Discussion: [Telegram Group](https://t.me/ShellClash)
 
 ## :scroll: License

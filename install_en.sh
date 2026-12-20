@@ -8,7 +8,7 @@ echo "**                             by  Juewuy    **"
 echo "***********************************************"
 
 language=en
-[ -z "$url" ] && url="https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@master"
+url=${url:-https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev}
 
 # Internal Tools
 cecho() {
@@ -25,30 +25,146 @@ ckcmd() {
         type "$1" >/dev/null 2>&1
     fi
 }
-webget() {
-    # Parameter [$1] Download Path, [$2] Online URL
-    # Parameter [$3] Display Output, [$4] Disable Redirects
-    if curl --version >/dev/null 2>&1; then
-        [ "$3" = "echooff" ] && progress='-s' || progress='-#'
-        [ -z "$4" ] && redirect='-L' || redirect=''
-        result=$(curl -w %{http_code} --connect-timeout 5 "$progress" "$redirect" -ko "$1" "$2")
-        [ -n "$(echo $result | grep -e ^2)" ] && result="200"
+# Keep this transport block identical in install.sh and install_en.sh.
+# Match the runtime accelerator prefix format without fetching a helper.
+install_accel_valid() (
+    case "$1" in
+        *[!A-Za-z0-9._:/~%-]*) return 1 ;;
+        https://*) ;;
+        *) return 1 ;;
+    esac
+    authority=${1#https://}
+    authority=${authority%%/*}
+    case "$authority" in
+        ''|:*|.*|*:*:*) return 1 ;;
+        *:*)
+            case "${authority##*:}" in ''|*[!0-9]*) return 1 ;; esac
+            authority=${authority%:*}
+            ;;
+    esac
+    case "$authority" in *[!A-Za-z0-9.-]*|.) return 1 ;; esac
+)
+install_message() {
+    if [ "$language" = chs ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi
+}
+configure_install_source() {
+    # Custom bases remain direct. Never send credentials, parameters or private URLs to mirrors.
+    install_base=${url%/}
+    install_mirrors=
+    case "$install_base" in
+        *[[:space:][:cntrl:]]*)
+            install_message '安装地址 url 不能包含空格或控制字符。' 'The installation base url must not contain whitespace or control characters.' >&2
+            exit 1
+            ;;
+        https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev|\
+        https://raw.githubusercontent.com/juewuy/ShellCrash/master|\
+        https://raw.githubusercontent.com/juewuy/ShellCrash/stable|\
+        https://raw.githubusercontent.com/juewuy/ShellCrash/dev|\
+        https://github.com/HUMANTIEN/ShellCrash/raw/refs/heads/dev|\
+        https://github.com/HUMANTIEN/ShellCrash/raw/dev)
+            install_auto=${GITHUB_ACCEL_AUTO:-}
+            if [ -n "${github_accel:-}" ]; then
+                while [ "${github_accel%/}" != "$github_accel" ]; do github_accel=${github_accel%/}; done
+                if ! install_accel_valid "$github_accel"; then
+                    install_message 'github_accel 必须是有效的 HTTPS 加速前缀。' 'github_accel must be a valid HTTPS accelerator prefix.' >&2
+                    exit 1
+                fi
+                install_mirrors=$github_accel
+            elif [ -z "$install_auto" ] && [ -t 0 ]; then
+                install_message '默认仅直连。是否允许直连失败后使用第三方镜像（gh-proxy.com、ghfast.top、ghproxy.net）？镜像可读取或修改下载内容。输入 1 同意，回车仅直连：' 'Direct only by default. Allow third-party mirrors (gh-proxy.com, ghfast.top, ghproxy.net) if direct downloads fail? They can see or modify downloads. Type 1 to allow, or press Enter for direct only:' >&2
+                IFS= read -r install_auto || install_auto=
+            fi
+            if [ "$install_auto" = 1 ]; then
+                for install_mirror in https://gh-proxy.com https://ghfast.top https://ghproxy.net; do
+                    if [ "$install_mirror" != "${github_accel:-}" ]; then
+                        install_mirrors=${install_mirrors:+$install_mirrors }$install_mirror
+                    fi
+                done
+            fi
+            ;;
+        http://*|https://*) ;;
+        *)
+            install_message '安装地址 url 必须使用 HTTP 或 HTTPS。' 'The installation base url must use HTTP or HTTPS.' >&2
+            exit 1
+            ;;
+    esac
+
+    if ckcmd curl; then
+        install_transport=curl
+    elif ckcmd timeout && ckcmd wget && wget --version 2>/dev/null | grep -q '^GNU Wget '; then
+        install_transport=wget
     else
-        if wget --version >/dev/null 2>&1; then
-            [ "$3" = "echooff" ] && progress='-q' || progress='-q --show-progress'
-            [ "$4" = "rediroff" ] && redirect='--max-redirect=0' || redirect=''
-            certificate='--no-check-certificate'
-            timeout='--timeout=3'
+        install_message '请安装 curl，或安装 GNU wget 和 timeout（不使用无法限制重定向和总时长的 wget）。' 'Install curl, or GNU wget and timeout; wget must support bounded downloads without insecure redirects.' >&2
+        if [ -f /etc/openwrt_release ]; then
+            if ckcmd apk; then
+                printf '%s\n' 'apk update && apk add curl ca-bundle' >&2
+            elif ckcmd opkg; then
+                printf '%s\n' 'opkg update && opkg install curl ca-bundle' >&2
+            fi
         fi
-        [ "$3" = "echoon" ] && progress=''
-        [ "$3" = "echooff" ] && progress='-q'
-        wget "$progress" "$redirect" "$certificate" "$timeout" -O "$1" "$2"
-        [ $? -eq 0 ] && result="200"
+        exit 1
     fi
+    install_work=$(mktemp -d "${TMPDIR:-/tmp}/shellcrash-install.XXXXXXXX") || exit 1
+    trap 'rm -rf -- "$install_work"' 0
+    trap 'exit 1' HUP INT TERM
+}
+install_download() (
+    case "$2" in https://*) protocol='=https' ;; http://*) protocol='=http,https' ;; *) return 1 ;; esac
+    if [ "$install_transport" = curl ]; then
+        status=$(curl -q --globoff --fail --progress-bar --show-error --location --max-redirs 5 \
+            --proto "$protocol" --proto-redir '=https' --connect-timeout 5 \
+            --speed-limit 1 --speed-time 8 --max-time "$3" --write-out '%{http_code}' -o "$1" "$2") || return 1
+        case "$status" in 2[0-9][0-9]) return 0 ;; *) return 1 ;; esac
+    fi
+    # GNU wget cannot limit redirect protocols like curl, so do not follow redirects.
+    timeout -k 2 "$3" wget --no-config --max-redirect=0 --tries=1 --connect-timeout=5 \
+        --timeout=8 --execute=check_certificate=on -q -O "$1" "$2"
+)
+install_version() (
+    [ "$(wc -c < "$1")" -le 128 ] || return 1
+    LC_ALL=C awk '
+        NR != 1 { exit 1 }
+        { sub(/\r$/, ""); if ($0 !~ /^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9]*([.+-][A-Za-z0-9]+)*$/) exit 1; version = $0 }
+        END { if (!version || NR != 1) exit 1; print version }
+    ' "$1"
+)
+install_archive_valid() (
+    # A tar listing can stop at the tar end marker without checking the gzip trailer.
+    gzip -t "$1" && tar -tzf "$1" > "$install_work/members" || return 1
+    init_member=$(LC_ALL=C awk '
+        /^\// || /(^|\/)\.\.(\/|$)/ { unsafe = 1 }
+        $0 == "init.sh" || $0 == "./init.sh" { init = $0; count++ }
+        END { if (unsafe || count != 1) exit 1; print init }
+    ' "$install_work/members") || return 1
+    tar -xOzf "$1" "$init_member" > "$install_work/init-check" && [ -s "$install_work/init-check" ]
+)
+fetch_install_file() {
+    install_fallback=
+    # Prefixes have no whitespace or glob characters. Always try the base URL first.
+    for install_candidate in '' $install_mirrors; do
+        if [ -n "$install_candidate" ]; then
+            install_request=$install_candidate/$install_base/$1
+            install_source=$install_candidate
+        else
+            install_request=$install_base/$1
+            install_source=$(install_message '直连（原始地址）' 'direct (original URL)')
+        fi
+        install_message "尝试下载 $1：$install_source" "Trying $1 from $install_source" >&2
+        install_file=$install_work/$1
+        rm -f -- "$install_file"
+        install_download "$install_file" "$install_request" "$2" || continue
+        case "$1" in
+            version) versionsh=$(install_version "$install_file") || continue ;;
+            ShellCrash.tar.gz) install_archive_valid "$install_file" 2>/dev/null || continue ;;
+        esac
+        install_fallback=$install_candidate
+        return 0
+    done
+    return 1
 }
 error_down() {
-    cecho "Please refer to \033[32mhttps://github.com/juewuy/ShellCrash/blob/master/README.md"
-    cecho "\033[33mUse an alternative source to reinstall!\033[0m"
+    cecho "Please refer to \033[32mhttps://github.com/HUMANTIEN/ShellCrash/blob/dev/README.md"
+    cecho "\033[33mYou can specify a trusted HTTPS github_accel prefix. If wget encounters a redirect, use curl.\033[0m"
 }
 
 # Installation and Initialization
@@ -91,28 +207,29 @@ set_alias() {
     done
 }
 gettar() {
-    webget /tmp/ShellCrash.tar.gz "$url/ShellCrash.tar.gz" >/dev/null 2>&1
-    if [ "$result" != "200" ]; then
-        cecho "\033[33mFile download failed!\033[0m"
+    if ! fetch_install_file ShellCrash.tar.gz 120; then
+        cecho "\033[33mInstallation package download failed or was invalid!\033[0m"
         error_down
         exit 1
-    else
-        "$CRASHDIR"/start.sh stop 2>/dev/null
-        # Extract
-        echo "-----------------------------------------------"
-        echo "Starting file extraction!"
-        mkdir -p "$CRASHDIR" >/dev/null
-        tar -zxf '/tmp/ShellCrash.tar.gz' -C "$CRASHDIR"/ || tar -zxf '/tmp/ShellCrash.tar.gz' --no-same-owner -C "$CRASHDIR"/
-        if [ -s "$CRASHDIR"/init.sh ]; then
-            set_alias
-            . "$CRASHDIR"/init.sh >/dev/null
-            [ "$?" != 0 ] && cecho "\033[33mInitialization failed, try local installation!\033[0m" && exit 1
-        else
-            rm -rf /tmp/ShellCrash.tar.gz
-            cecho "\033[33mFile extraction failed!\033[0m"
-            error_down
-            exit 1
-        fi
+    fi
+    install_archive_accel=$install_fallback
+    set_alias
+    if [ -n "$install_old_dir" ] && [ "$install_old_dir" != / ]; then
+        "$install_old_dir"/start.sh stop 2>/dev/null
+        rm -rf -- "$install_old_dir" || exit 1
+        cecho "\033[31mOld version uninstalled!\033[0m"
+    fi
+    mkdir -p "$CRASHDIR" || exit 1
+    [ ! -x "$CRASHDIR/start.sh" ] || "$CRASHDIR"/start.sh stop 2>/dev/null
+    echo "-----------------------------------------------"
+    echo "Starting file extraction!"
+    if ! tar -zxf "$install_file" -C "$CRASHDIR"/ && ! tar -zxf "$install_file" --no-same-owner -C "$CRASHDIR"/; then
+        cecho "\033[33mFile extraction failed!\033[0m"
+        exit 1
+    fi
+    if [ ! -s "$CRASHDIR/init.sh" ] || ! . "$CRASHDIR"/init.sh >/dev/null; then
+        cecho "\033[33mInitialization failed; try local installation!\033[0m"
+        exit 1
     fi
 }
 set_usb_dir() {
@@ -277,23 +394,6 @@ install() {
     cecho "\033[33mType \033[30;47m $my_alias \033[0;33m to start management dashboard!!!\033[0m"
     echo "-----------------------------------------------"
 }
-setversion() {
-    echo "-----------------------------------------------"
-    cecho "\033[33mSelect version to install:\033[0m"
-    cecho " 1 \033[32mBeta (Recommended)\033[0m"
-    cecho " 2 \033[36mStable\033[0m"
-    cecho " 3 \033[31mDev (Unstable)\033[0m"
-    echo "-----------------------------------------------"
-    read -p "Enter number > " num
-    case "$num" in
-	1) release_type=master ;;
-    2) release_type=stable ;;
-    3) release_type=dev ;;
-    *) ;;
-    esac
-	url=$(echo "$url" | sed "s/master/$release_type/")
-}
-
 # Pre-Install Checks
 check_systype() {
 	[ -f "/etc/storage/started_script.sh" ] && {
@@ -318,10 +418,11 @@ check_user() {
 	fi
 }
 check_version() {
-	echo "$url" | grep -q 'master' && setversion
-	webget /tmp/version "$url/version" echooff
-	[ "$result" = "200" ] && versionsh=$(cat /tmp/version)
-	rm -rf /tmp/version
+	if ! fetch_install_file version 15; then
+		cecho "\033[33mVersion download failed or was invalid!\033[0m"
+		error_down
+		exit 1
+	fi
 
 	# Output
 	cecho "Latest Version: \033[32m$versionsh\033[0m"
@@ -344,9 +445,7 @@ check_dir() {
 			install
 			;;
 		2)
-			[ "$CRASHDIR" != "/" ] && rm -rf "$CRASHDIR"
-			echo "-----------------------------------------------"
-			cecho "\033[31mOld version uninstalled!\033[0m"
+			install_old_dir=$CRASHDIR
 			setdir
 			install
 			;;
@@ -366,7 +465,9 @@ check_dir() {
 	fi
 }
 
+install_old_dir=
 check_systype
 check_user
+configure_install_source
 check_version
 check_dir

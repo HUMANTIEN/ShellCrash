@@ -111,15 +111,6 @@ if ! grep -qE '^firewall_mod=(iptables|nftables)$' "$CFG_PATH" "$CRASHDIR/config
     . "$CRASHDIR/libs/openwrt_dependencies.sh"
     setconfig firewall_mod "$(shellcrash_default_firewall)"
 fi
-#设置更新地址
-case "$url" in
-    https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev)
-        release_type=dev
-        setconfig url_id ''
-        ;;
-esac
-[ -n "$url" ] && setconfig update_url "$url"
-[ -n "$release_type" ] && setconfig release_type "$release_type"
 #设置语言
 [ -n "$language" ] && echo "$language" > "$CRASHDIR/configs/i18n.cfg"
 #设置环境变量
@@ -260,5 +251,23 @@ sed -i "s/redir_mod=纯净模式/firewall_area=4/g" "$CFG_PATH"
 #变量统一使用ON/OFF
 sed -i 's/=\(已启用\|已开启\)$/=ON/'  "$CFG_PATH"
 sed -i 's/=\(未启用\|未开启\)$/=OFF/' "$CFG_PATH"
+
+# 旧配置迁移后再保存本次安装的下载源。
+case "${url%/}" in
+    https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev|\
+    https://github.com/HUMANTIEN/ShellCrash/raw/refs/heads/dev|\
+    https://github.com/HUMANTIEN/ShellCrash/raw/dev)
+        release_type=dev
+        ;;
+esac
+if [ -n "$url" ]; then
+    install_quoted_url=$(printf '%s' "$url" | sed "s/'/'\\\\''/g")
+    setconfig update_url "'$install_quoted_url'" && setconfig url_id '' || exit 1
+fi
+[ -z "$release_type" ] || setconfig release_type "$release_type" || exit 1
+if [ -n "${install_archive_accel:-}" ]; then
+    . "$CRASHDIR/libs/github_accel.sh"
+    github_accel_valid "$install_archive_accel" && setconfig github_accel "'$install_archive_accel'" || exit 1
+fi
 
 printf '\033[32m脚本初始化完成,请输入\033[30;47m %s \033[0;33m命令开始使用！\033[0m\n' "$my_alias"

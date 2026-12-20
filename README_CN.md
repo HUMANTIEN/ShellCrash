@@ -1,12 +1,8 @@
 <h1 align="center">ShellCrash</h1>
 
 <p align="center">
-  <a target="_blank" href="https://github.com/MetaCubeX/mihomo/releases">
-    <img src="https://img.shields.io/github/release/MetaCubeX/mihomo.svg?style=flat-square&label=Core">
-  </a>
-  <a target="_blank" href="https://github.com/juewuy/ShellCrash/releases">
-    <img src="https://img.shields.io/github/release/juewuy/ShellCrash.svg?style=flat-square&label=ShellCrash&colorB=green">
-  </a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-918398a227f4"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -30,27 +26,89 @@
 
 原作者：[Juewuy](https://github.com/juewuy/ShellCrash) · Fork 贡献者：Humeism。
 
+## 本 Fork 新增功能
+
+在原版的功能基础上扩展，不替换原有 mihomo、sing-box 或 Redir、TProxy、Tun、Mix 等模式。
+
+| 功能 | 新增能力 |
+| --- | --- |
+| Mihomo eBPF | 基于 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 与 [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf)；支持本机、旁路由、LAN、容器和混合透明代理。 |
+| 上游升级 | sing-ebpf `v0.1.0-beta.6`，TC UDP SOCKMAP／直接查找回退及运行诊断；保留 ARP 冷邻居修复。 |
+| 网络识别 | 自动探测 LAN 接口和真实直连 CIDR，识别单臂旁路由候选；兼容手工指定容器网桥和网段。 |
+| DNS | 保留订阅 DNS、独立控制本机/下游劫持、按源 CIDR 选择 Real-IP/Fake-IP、按策略抑制 AAAA 或返回 Fake-IPv6。 |
+| 面板 | 在原端口设置中配置 LAN API，复用原密码，按指定接口和 IPv4 源网段放行；不同时开放代理和 DNS 监听端口。 |
+| 自动维护 | 识别架构和发行版，按代理模式补齐缺失依赖；校验 AMD64/ARM64 专用核心并升级自动管理版本；保留手动内核。 |
+| 下载与菜单 | 安装和更新支持 GitHub 加速列表及自定义 HTTPS 加速前缀，整合路由、DNS、面板设置，并改进宽窄终端布局。 |
+
+此前 eBPF 版本已在 ImmortalWrt 真机隔离网络验证旁路由、本机、混合、TCP/UDP 及 DNS 策略；beta.6 新版已通过 Linux 回归及双架构发布构建，尚未重新完成真机流量测试。
+
 **OpenWrt 自动补依赖：** 启动时识别 APK／opkg，按已选模式和 nftables／iptables 后端安装实际缺少的工具与模块。Tun／Mix 检查 TUN，TProxy 检查对应后端，eBPF 继续按所选数据平面检查。仅使用设备配置的软件源；内核不匹配时停止并报错，不强制升级内核、不替换 dnsmasq，也不安装 OpenClash、LuCI 或 Ruby。
 
 ### eBPF 版本安装
 
-本 Fork 的 eBPF 功能位于 `dev` 分支。通过 SSH 登录设备并切换到 root，使用以下命令安装（不要使用上游仓库的安装地址）：
+OpenWrt、ImmortalWrt、Debian、Ubuntu、Alpine 均使用本 Fork 的 `dev` 分支。通过 SSH 登录设备，以 root 身份执行。安装管理脚本不会立即接管流量。
+
+**GitHub 直连安装（网络畅通时）：**
 
 ```sh
 export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
-curl -fsSL "$url/install.sh" -o /tmp/install.sh && sh /tmp/install.sh
+curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 30 -o /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
 ```
 
-仅有 wget 的设备可使用：
+如果 OpenWrt 尚未安装 curl，请先使用当前固件的软件源补齐（按设备的包管理器二选一）：
+
+```sh
+# APK
+apk update && apk add curl ca-bundle
+# opkg
+opkg update && opkg install curl ca-bundle
+```
+
+Debian/Ubuntu 使用 `apt-get update && apt-get install curl ca-certificates`，Alpine 使用 `apk add curl ca-certificates`。推荐 curl；安装器仅接受支持证书验证及限制重定向的 GNU wget，不使用关闭证书验证的 BusyBox wget。
+
+**中国大陆网络安装（GitHub 不通或速度很慢时）：**
+
+以下命令在直连失败时依次尝试三个加速服务下载安装器，并启用安装阶段的自动回退。**执行即表示信任三个内置加速服务**；若只信任特定服务，请使用下方的自定义前缀方式。
+
+```sh
+(
+  export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
+  export GITHUB_ACCEL_AUTO=1
+  installer=$(mktemp /tmp/shellcrash-install.XXXXXX) || exit 1
+  trap 'rm -f "$installer"' EXIT
+  for proxy in '' https://gh-proxy.com/ https://ghfast.top/ https://ghproxy.net/; do
+    echo "下载安装脚本：${proxy:-GitHub 直连}"
+    if curl -q -fsSL --proto '=https' --proto-redir '=https' \
+      --connect-timeout 8 --speed-limit 1024 --speed-time 10 --max-time 30 \
+      -o "$installer" "${proxy}${url}/install.sh" && [ -s "$installer" ] &&
+      [ "$(head -n 1 "$installer")" = '#!/bin/sh' ] && sh -n "$installer"; then
+      if [ -n "$proxy" ]; then export github_accel=${proxy%/}; fi
+      sh "$installer"
+      exit $?
+    fi
+  done
+  echo '所有安装源均下载失败，请检查网络或更换可信加速源。' >&2
+  exit 1
+)
+```
+
+安装脚本内置 `gh-proxy.com`、`ghfast.top`、`ghproxy.net` 列表，自动模式先试官方源，失败后优先尝试下载到安装器的加速源，再尝试其余服务。成功取得安装包的加速前缀会保存到更新设置中。镜像服务的实时可用性不作保证。
+
+仅使用自己信任的第三方加速服务：它们传输需要以 root 运行的安装文件。HTTPS 验证服务连接，不代表第三方不能修改文件。网络正常时优先选择直连。也可仅使用一个自定义前缀（将域名替换为自己的可信服务）：
 
 ```sh
 export url='https://raw.githubusercontent.com/HUMANTIEN/ShellCrash/dev'
-wget -O /tmp/install.sh "$url/install.sh" && sh /tmp/install.sh
+export GITHUB_ACCEL_AUTO=0
+export github_accel='https://mirror.example.com'
+curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 30 \
+  -o /tmp/install.sh "$github_accel/$url/install.sh" && sh /tmp/install.sh
 ```
 
-按提示选择安装位置和管理命令别名，执行 `. /etc/profile` 或重新登录，再运行所选别名（例如 `crash`）。已有 ShellCrash 安装请先备份配置并停止服务，再通过此 Fork 的安装/升级流程更新；不要切回上游更新源，否则可能覆盖新增功能。
+`GITHUB_ACCEL_AUTO=0` 不尝试其他内置加速源；未设置 `github_accel` 时仅使用直连。自定义前缀不要附加 GitHub URL。
 
-导入有效的 mihomo 配置文件或订阅后，按下方步骤启用 eBPF。OpenWrt 首次启动 eBPF 时自动补齐依赖并下载匹配的核心；不是安装时就接管流量。
+按提示选择下载方式、安装位置和管理命令别名，执行 `. /etc/profile` 或重新登录，再运行所选别名（例如 `crash`）。已有 ShellCrash 安装请先备份配置，选择覆盖安装保留配置；不要切回旧上游更新源。
+
+导入有效的 mihomo 配置文件或订阅后，按下方步骤启用 eBPF。首次启动 eBPF 时自动补齐依赖并下载匹配的核心。已自动管理的核心随脚本升级更新；手动安装的核心不被覆盖。
 
 **GitHub 下载加速：** 进入 **更新/卸载 → 安装源（7）→ GitHub 加速（f）**，可选直连、内置加速源或自定义 HTTPS 前缀，例如 `https://mirror.example.com/`。填写前缀即可，程序会追加完整 GitHub URL。需要 `curl`；加速失败会回到原来源。原有 jsDelivr、Cloudflare 和自定义更新源仍可选；仓库 CDN 不提供 Release 资产，eBPF 核心使用 GitHub 加速设置，并在执行前核对预置的官方 SHA-256。只为脚本更新选择信任的加速服务。
 
@@ -137,120 +195,16 @@ ShellCrash 旨在兼容绝大多数基于 Linux 内核的网络设备：
 * **其他设备**：兼容各种基于Linux/GNU或者Linux/busybox开发的设备。
 * **Docker**：部分可能不兼容的设备（如群辉、PVE），支持docker环境运行。
 
-> 更多设备支持，请提交 [Issue](https://github.com/juewuy/ShellCrash/issues) 或前往 [Telegram 群组](https://t.me/ShellClash) 反馈（请附上设备型号及 `uname -a` 命令的输出信息）。
+> 如有本 Fork 的设备兼容问题，请提交 [Issue](https://github.com/HUMANTIEN/ShellCrash/issues)（附设备型号及 `uname -a` 输出，勿附订阅凭据）。上游交流：[Telegram 群组](https://t.me/ShellClash)。
 
 ---
 
-## :hammer_and_wrench: 安装指南
+## :hammer_and_wrench: 安装与升级
 
-> 本 Fork 请使用上方 [eBPF 版本安装](#ebpf-版本安装)。以下为上游 ShellCrash 的通用安装参考，不包含本 Fork 的新增功能。
-
-> [!TIP]
-> 若遇到连接失败或SSL相关问题，请尝试切换至其他安装镜像站。
-
-### 前置条件
-1. 确保设备已开启 **SSH** 并获得 **Root 权限**（带图形介面的 Linux 系统可直接使用终端）。
-2. 使用 SSH 工具（如 Putty、JuiceSSH、或系统自带终端）连接至设备。
-
-### :penguin: 标准 Linux 设备安装
-
-> [!IMPORTANT]
-> 请以 root 用户进行安装。
-
-> 使用 wget 安装（jsDelivr CDN 源）
-```sh
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@master' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install.sh \
-  && bash /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-> 或使用 curl 安装（作者私人源）
-
-```sh
-export url='https://gh.jwsc.eu.org/master' \
-  && bash -c "$(curl -kfsSl $url/install.sh)" \
-  && . /etc/profile &> /dev/null
-```
-
-### :satellite: 路由器设备安装
-
-**使用 `curl` 安装：**
-> GitHub 源（推荐海外环境或具备代理环境使用）
-```sh
-export url='https://raw.githubusercontent.com/juewuy/ShellCrash/master' \
-  && sh -c "$(curl -kfsSl $url/install.sh)" \
-  && . /etc/profile &> /dev/null
-```
-
-> 或 jsDelivr CDN 源
-
-```sh
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@master' \
-  && sh -c "$(curl -kfsSl $url/install.sh)" \
-  && . /etc/profile &> /dev/null
-```
-
-> 或作者私人源
-```sh
-export url='https://gh.jwsc.eu.org/master' \
-  && sh -c "$(curl -kfsSl $url/install.sh)" \
-  && . /etc/profile &> /dev/null
-```
-
-**使用 `wget` 安装：**
-> GitHub 源（推荐海外环境或具备代理环境使用）
-```sh
-export url='https://raw.githubusercontent.com/juewuy/ShellCrash/master' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-> 或 jsDelivr CDN 源
-```sh
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@master' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-### :pager: 老旧设备使用低版本 `wget` 安装
-
-> 作者私人 http 内测源
-```sh
-export url='http://t.jwsc.eu.org' \
-  && wget -q -O /tmp/install.sh $url/install.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
-
-### :cloud: 虚拟机
-- **Alpine Linux 虚拟机**：强烈建议使用 Alpine 镜像以获得最佳兼容性
-```sh
-# 安装必要依赖
-apk add --no-cache wget openrc ca-certificates tzdata nftables iproute2 dcron
-
-# 执行安装命令
-export url='https://testingcf.jsdelivr.net/gh/juewuy/ShellCrash@master' \
-  && wget -q --no-check-certificate -O /tmp/install.sh $url/install.sh \
-  && sh /tmp/install.sh \
-  && . /etc/profile &> /dev/null
-```
-
- ### :whale: Docker 
-
- 请访问官方 Docker 镜像：
-
-- [ShellCrash on Docker Hub](https://hub.docker.com/r/juewuy/shellcrash)
-
-
-### :package: 本地安装
-
-若无法进行在线安装，请参照以下指南执行本地安装：
-
-- [本地安装ShellCrash教程 | Juewuy's Blog](https://juewuy.github.io/bdaz)
+- **路由器、标准 Linux、Alpine 虚拟机：** 统一使用上方 [本 Fork 安装命令](#ebpf-版本安装)，中国大陆网络可选择安装加速列表。
+- **已安装本 Fork：** `crash` → 更新与支持 → 更新管理脚本。升级后重启服务，自动管理的核心将按需更新。
+- **容器：** 上游 [Docker 镜像](https://hub.docker.com/r/juewuy/shellcrash) 属于原版而非本 Fork。eBPF 需要宿主机内核支持及相应网络、BPF、命名空间或 cgroup 权限，不等同于普通容器安装。
+- **离线核心：** 按上方手动核心安装步骤选择架构、下载并校验本 Fork Release。
 
 ---
 
@@ -267,7 +221,8 @@ crash -h     # 查看命令帮助列表
 | 依赖组件 | 必要性 | 说明 |
 | :--- | :--- | :--- |
 | curl / wget | 必须 | 缺少时将无法进行节点保存、在线安装及更新操作 |
-| iptables / nftables | 重要 | 缺少时仅能运行于纯淨模式 |
+| iptables / nftables | 按模式 | 传统透明代理使用所选后端；eBPF 不依赖旧透明代理规则，开启 LAN 面板时仍需防火墙放行 |
+| eBPF / TC / cgroup v2 | 按模式 | eBPF 依赖运行内核和选定数据平面的实际能力 |
 | crontab | 较低 | 缺少时定时任务功能将失效 |
 | net-tools | 极低 | 缺少时无法自动检测端口占用 |
 | ubus / iproute-doc | 极低 | 缺少时无法自动获取本机 Host 地址 |
@@ -276,7 +231,8 @@ crash -h     # 查看命令帮助列表
 
 ## :link: 相关链接
 - 常见问题：[Juewuy's Blog](https://juewuy.github.io/chang-jian-wen-ti/)
-- 更新日志：[Release History](https://github.com/juewuy/ShellCrash/releases)
+- 本 Fork：[专用核心发布](https://github.com/HUMANTIEN/ShellCrash/releases) · [问题反馈](https://github.com/HUMANTIEN/ShellCrash/issues)
+- 上游：[Juewuy/ShellCrash](https://github.com/juewuy/ShellCrash) · [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf)
 - 交流反馈：[Telegram 讨论组](https://t.me/ShellClash)
 
 ---
