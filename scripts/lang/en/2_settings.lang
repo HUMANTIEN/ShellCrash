@@ -223,5 +223,5 @@ SET_EBPF_DNS_LEGACY="Uses core DNS (port 53); legacy firewall DNS redirect-port 
 SET_EBPF_IPV6_NOTE="IPv6 interception follows the existing IPv6 settings."
 SET_EBPF_ACCESS_NOTE="The dashboard defaults to loopback; change its listen address in Custom Ports and Secrets. The mixed proxy port and built-in DNS remain loopback-only."
 SET_EBPF_CANCEL_HINT="Going back discards unsaved changes."
-SET_EBPF_TAILSCALE="Tailscale exit clients (experimental)"
-SET_EBPF_TAILSCALE_HINT="Shared-only mode. Enter space-separated Tailscale IPv4 /32 or IPv6 /128 client addresses; Enter clears. Requires kernel TUN and an active Exit Node; does not change Tailscale settings."
+SET_EBPF_TAILSCALE="Tailscale exit clients and subnets (experimental)"
+SET_EBPF_TAILSCALE_HINT="Shared-only mode. Enter Tailscale source CIDRs, e.g. 100.100.88.0/24 or 100.100.88.21/32 for one device; separate by spaces, or press Enter to clear. Requires kernel TUN and an active Exit Node; does not change Tailscale settings."

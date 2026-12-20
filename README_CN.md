@@ -166,9 +166,9 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 
 ### Tailscale Exit Node（实验性，纯 eBPF）
 
-先让路由器的 Tailscale 使用内核 TUN、启用并批准 Exit Node，保持 Tailscale 自身防火墙规则。在 **功能设置 → 路由模式 → 高级设置 → Tailscale 出口客户端（8）** 填写需要接管的客户端 Tailscale IP（IPv4 加 `/32`，IPv6 加 `/128`），空格分隔。使用 eBPF 的「仅 LAN/容器」范围，重启 ShellCrash，然后让客户端选用此出口节点。留空并重启即关闭。不要把 `tailscale0` 手动填入 LAN 接口列表。
+先让路由器的 Tailscale 使用内核 TUN、启用并批准 Exit Node，保持 Tailscale 自身防火墙规则。在 **功能设置 → 路由模式 → 高级设置 → Tailscale 出口客户端／网段（8）** 填写来源 CIDR，例如 `100.100.88.0/24`；单个 IPv4 用 `/32`、单个 IPv6 用 `/128`，多个用空格分隔。CIDR 必须完全位于 `100.64.0.0/10` 或 `fd7a:115c:a1e0::/48` 内。使用 eBPF 的「仅 LAN/容器」范围，保存并重启 ShellCrash，然后让客户端选用此出口节点。留空并重启即关闭。不要把 `tailscale0` 手动填入 LAN 接口列表。
 
-需支持 `ebpf_strict_source` 的专用核心。`tailscale0` 单独使用 TC `socket_assign`，LAN 保留 `packet_rewrite`，不会为 Exit Node 新增 TProxy 规则。仅选中客户端的 TCP/UDP 经 Mihomo 规则转发，私有地址默认绕过；选择下游 DNS 劫持可能影响该客户端使用的 Tailnet DNS，如需保留原有 DNS，请关闭对应劫持。默认不生成 AAAA，IPv6 数据接管还受 IPv6 劫持开关和路由器实际出口能力限制。这不是 Tailnet ACL 或防泄露防火墙。
+需支持 `ebpf_strict_source` 的专用核心。`tailscale0` 单独使用 TC `socket_assign`，LAN 保留 `packet_rewrite`，不会为 Exit Node 新增 TProxy 规则。仅接管从 `tailscale0` 进入且来源匹配的 TCP/UDP，由 Mihomo 规则决定直连或代理；私有地址默认绕过。不匹配的设备不经 ShellCrash 接管，是否仍可使用普通 Exit Node 由 Tailscale 决定。选择下游 DNS 劫持可能影响该客户端使用的 Tailnet DNS；如需保留，请关闭对应劫持。默认不生成 AAAA，IPv6 数据接管还受 IPv6 劫持开关和实际出口能力限制。这不是 Tailnet ACL 或防泄露防火墙。
 
 ### 游戏平台分流与雷神联动
 

@@ -39,7 +39,7 @@ ebpf_validate_config() (
         fi
     fi
     ebpf_validate_tailscale_clients "${ebpf_tailscale_clients:-}" || {
-        ebpf_config_error 'Tailscale 客户端必须是空格分隔的 Tailscale IPv4 /32 或 IPv6 /128'; exit 1
+        ebpf_config_error 'Tailscale 来源 CIDR 必须完全位于 100.64.0.0/10 或 fd7a:115c:a1e0::/48 内，以空格分隔'; exit 1
     }
     if ebpf_tailscale_enabled && [ "$firewall_area" != 1 ]; then
         ebpf_config_error 'Tailscale 出口接管需要仅 LAN/容器范围，避免拦截 tailscaled 自身的出口连接'; exit 1
@@ -61,24 +61,24 @@ ebpf_validate_config() (
     ebpf_validate_cidrs "$@"
 )
 
-# An exact address is required; never capture the entire Tailnet by default.
+# An address in the Tailnet range and an equally narrow or longer prefix
+# guarantee that masking the CIDR cannot include non-Tailscale addresses.
 ebpf_validate_tailscale_clients() (
     [ -n "$1" ] || return 0
     set -f
     set -- $1
-    [ "$#" -gt 0 ] || return 1
+    [ "$#" -gt 0 ] && ebpf_validate_cidrs "$@" || return 1
     for client do
+        bits=${client##*/}
         case "$client" in
-            100.*/*)
+            100.*)
                 octet=${client#100.}; octet=${octet%%.*}
-                case "$octet:${client##*/}" in [6-9][0-9]:32|1[01][0-9]:32|12[0-7]:32) ;; *) exit 1 ;; esac
-                [ "$octet" -ge 64 ] || exit 1
+                [ "$bits" -ge 10 ] && [ "$octet" -ge 64 ] && [ "$octet" -le 127 ] || return 1
                 ;;
-            [fF][dD]7[aA]:115[cC]:[aA]1[eE]0:*/128) ;;
-            *) exit 1 ;;
+            [fF][dD]7[aA]:115[cC]:[aA]1[eE]0:*) [ "$bits" -ge 48 ] || return 1 ;;
+            *) return 1 ;;
         esac
     done
-    ebpf_validate_cidrs "$@"
 )
 
 ebpf_tailscale_enabled() {
