@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  MIHOMO_REVISION: 918398a227f448d78baba844aba8d6e860d80f04
+  MIHOMO_REVISION: 570136a649dea2e3c91c073d913300ee530a6ebb
 
 jobs:
   build:
@@ -70,6 +70,7 @@ jobs:
           printf '%s\n' "$version"
           [[ "$version" == "Mihomo Meta HUMANTIEN-Alpha-${MIHOMO_REVISION:0:12} linux $GOARCH with "* ]]
           GOTOOLCHAIN=local go version -m dist/CrashCore.ebpf | ebpf_core_has_tag build
+          printf '%s\n' "$version" | ebpf_core_has_tag version ebpf_strict_source
           # Verify the router-side fallback on hosts where Go is not installed.
           go() { return 127; }
           ebpf_core_release_supported "$PWD/dist/CrashCore.ebpf" "$GOARCH"
