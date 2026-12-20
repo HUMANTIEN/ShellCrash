@@ -508,6 +508,7 @@ modify_yaml() {
     if [ -r "$CRASHDIR/libs/platform_routing.sh" ]; then
         . "$CRASHDIR/libs/platform_routing.sh" || return 1
         if platform_routing_enabled; then
+            platform_output=$(platform_check_core "$TMPDIR/CrashCore" 2>&1) || { logger "$platform_output" 31; return 1; }
             platform_output=$(platform_prepare_yaml 2>&1) || { logger "$platform_output" 31; return 1; }
             platform_rules_active=1
         fi

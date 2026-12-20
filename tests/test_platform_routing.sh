@@ -9,7 +9,7 @@ mkdir -p "$TMPDIR" "$BINDIR" "$CRASHDIR/configs" "$CRASHDIR/yamls" "$CRASHDIR/li
 crashcore=meta
 redir_mod=Tun
 disoverride=0
-unset platform_default_group platform_steam_web platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store
+unset platform_optimize platform_fallback_group platform_default_group platform_steam_web platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store
 . "$scripts/libs/platform_routing.sh"
 
 cat >"$CRASHDIR/groups" <<'EOF'
@@ -40,7 +40,9 @@ cat >"$CRASHDIR/rules" <<'EOF'
  - MATCH,Plain Group
 EOF
 printf '    original: {type: file, path: ./original.yaml, behavior: domain}\n' >"$CRASHDIR/providers"
+printf '%s\n' '- {name: Original node, type: direct}' >"$CRASHDIR/proxies"
 reset_parts() {
+    cp "$CRASHDIR/proxies" "$TMPDIR/proxies.yaml"
     cp "$CRASHDIR/groups" "$TMPDIR/proxy-groups.yaml"
     cp "$CRASHDIR/rules" "$TMPDIR/rules.yaml"
     cp "$CRASHDIR/providers" "$TMPDIR/rule-providers.yaml"
@@ -48,6 +50,10 @@ reset_parts() {
 parts_unmodified() {
     cmp "$CRASHDIR/rules" "$TMPDIR/rules.yaml"
     cmp "$CRASHDIR/providers" "$TMPDIR/rule-providers.yaml"
+}
+outbound_unmodified() {
+    cmp "$CRASHDIR/proxies" "$TMPDIR/proxies.yaml"
+    cmp "$CRASHDIR/groups" "$TMPDIR/proxy-groups.yaml"
 }
 reset_parts
 platform_prepare_yaml
@@ -60,7 +66,7 @@ platform_steam_downloads=DIRECT
 platform_prepare_yaml
 if grep -Fq 'shellcrash-platform-steam_web' "$TMPDIR/rule-providers.yaml"; then exit 1; fi
 grep -qxF " - 'RULE-SET,shellcrash-platform-steam_downloads,DIRECT'" "$TMPDIR/rules.yaml"
-grep -qxF "  - '+.steamcontent.com'" "$assets/shellcrash-platform-steam_downloads-v1.yaml"
+grep -qxF "  - '+.steamcontent.com'" "$assets/shellcrash-platform-steam_downloads-v2.yaml"
 
 # A malformed/stale route fails before affecting either YAML part, not by
 # silently falling back to DIRECT or by accidentally selecting a proxy node.
@@ -82,12 +88,13 @@ printf '    shellcrash-platform-steam_web: {type: file, path: ./mine.yaml, behav
 if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
 grep -Fq 'reserved provider name shellcrash-platform-steam_web' "$CRASHDIR/error"
 reset_parts
-printf 'do not overwrite\n' >"$assets/shellcrash-platform-steam_web-v1.yaml"
+printf 'live old provider\n' >"$assets/shellcrash-platform-steam_web-v1.yaml"
+printf 'do not overwrite\n' >"$assets/shellcrash-platform-steam_web-v2.yaml"
 if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
 grep -Fq 'provider file collision' "$CRASHDIR/error"
-grep -qxF 'do not overwrite' "$assets/shellcrash-platform-steam_web-v1.yaml"
+grep -qxF 'do not overwrite' "$assets/shellcrash-platform-steam_web-v2.yaml"
 parts_unmodified
-rm "$assets/shellcrash-platform-steam_web-v1.yaml"
+rm "$assets/shellcrash-platform-steam_web-v2.yaml"
 
 platform_steam_web=$(sed -n '2p' "$CRASHDIR/expected-groups")
 platform_epic_store='Flow "name" \ west'
@@ -104,10 +111,11 @@ cat >"$CRASHDIR/expected-rules" <<'EOF'
  - MATCH,Plain Group
 EOF
 cmp "$CRASHDIR/expected-rules" "$TMPDIR/rules.yaml"
-grep -qxF "    shellcrash-platform-steam_web: {type: file, behavior: domain, format: yaml, path: './shellcrash-platform-rules/shellcrash-platform-steam_web-v1.yaml'}" "$TMPDIR/rule-providers.yaml"
-grep -qxF "  - 'store.steampowered.com'" "$assets/shellcrash-platform-steam_web-v1.yaml"
-if grep -Eq 'steamcontent|\+\.steampowered|\+\.steamstatic' "$assets/shellcrash-platform-steam_web-v1.yaml"; then exit 1; fi
-grep -qxF "  - 'store.epicgames.com'" "$assets/shellcrash-platform-epic_store-v1.yaml"
+grep -qxF "    shellcrash-platform-steam_web: {type: file, behavior: domain, format: yaml, path: './shellcrash-platform-rules/shellcrash-platform-steam_web-v2.yaml'}" "$TMPDIR/rule-providers.yaml"
+grep -qxF 'live old provider' "$assets/shellcrash-platform-steam_web-v1.yaml"
+grep -qxF "  - 'store.steampowered.com'" "$assets/shellcrash-platform-steam_web-v2.yaml"
+if grep -Eq 'steamcontent|\+\.steampowered|\+\.steamstatic' "$assets/shellcrash-platform-steam_web-v2.yaml"; then exit 1; fi
+grep -qxF "  - '+.store.epicgames.com'" "$assets/shellcrash-platform-epic_store-v2.yaml"
 
 # No original rules/provider map also works, with only the chosen category.
 : >"$TMPDIR/rules.yaml"
@@ -137,6 +145,113 @@ unset platform_default_group platform_steam_downloads platform_epic_store
 reset_parts
 platform_prepare_yaml
 parts_unmodified
+
+# Optimized direct is the first explicit choice; no user proxy is selected or
+# inferred from the legacy preset. Every category, including downloads, opts in.
+platform_optimize=ON
+platform_default_group='Plain Group'
+platform_prepare_yaml
+cat >"$CRASHDIR/expected-optimized-rules" <<'EOF'
+ - DOMAIN,store.steampowered.com,REJECT #自定义规则
+ - DOMAIN,node.example,DIRECT #节点绕过
+ # general rules
+ - 'RULE-SET,shellcrash-platform-steam_web,SC-PLATFORM'
+ - 'RULE-SET,shellcrash-platform-steam_downloads,SC-PLATFORM'
+ - 'RULE-SET,shellcrash-platform-epic_store,SC-PLATFORM'
+ - 'RULE-SET,shellcrash-platform-ea_store,SC-PLATFORM'
+ - 'RULE-SET,shellcrash-platform-ubisoft_store,SC-PLATFORM'
+ - 'RULE-SET,shellcrash-platform-battlenet_store,SC-PLATFORM'
+ - GEOSITE,cn,DIRECT
+ - MATCH,Plain Group
+EOF
+cmp "$CRASHDIR/expected-optimized-rules" "$TMPDIR/rules.yaml"
+grep -qxF -- "- {name: SC-PLATFORM-OPTIMIZED, type: platform-direct, doh: ['https://doh.pub/dns-query', 'https://doh.360.cn/dns-query']}" "$TMPDIR/proxies.yaml"
+grep -qxF "  - {name: SC-PLATFORM, type: select, proxies: [SC-PLATFORM-OPTIMIZED, DIRECT]}" "$TMPDIR/proxy-groups.yaml"
+grep -qxF "  - 'content.steampowered.com'" "$assets/shellcrash-platform-steam_downloads-v2.yaml"
+grep -qxF "  - 'accounts.epicgames.com'" "$assets/shellcrash-platform-epic_store-v2.yaml"
+grep -qxF "  - 'signin.ea.com'" "$assets/shellcrash-platform-ea_store-v2.yaml"
+grep -qxF "  - 'connect.ubisoft.com'" "$assets/shellcrash-platform-ubisoft_store-v2.yaml"
+grep -qxF "  - 'oauth.battle.net'" "$assets/shellcrash-platform-battlenet_store-v2.yaml"
+
+reset_parts
+platform_fallback_group=$(sed -n '2p' "$CRASHDIR/expected-groups")
+platform_steam_downloads=DIRECT
+platform_prepare_yaml
+grep -qxF "  - {name: SC-PLATFORM, type: select, proxies: [SC-PLATFORM-OPTIMIZED, DIRECT, '游戏 O''Reilly \$(touch marker); # literal']}" "$TMPDIR/proxy-groups.yaml"
+sed 's/shellcrash-platform-steam_downloads,SC-PLATFORM/shellcrash-platform-steam_downloads,DIRECT/' "$CRASHDIR/expected-optimized-rules" >"$CRASHDIR/expected-override-rules"
+cmp "$CRASHDIR/expected-override-rules" "$TMPDIR/rules.yaml"
+reset_parts
+printf "  - {name: 'Backup, west', type: select}\n" >>"$TMPDIR/proxy-groups.yaml"
+platform_fallback_group='Backup, west'
+platform_prepare_yaml
+grep -qxF "  - {name: SC-PLATFORM, type: select, proxies: [SC-PLATFORM-OPTIMIZED, DIRECT, 'Backup, west']}" "$TMPDIR/proxy-groups.yaml"
+for bad in DIRECT SC-PLATFORM SC-PLATFORM-OPTIMIZED Missing 'Original node' "$(printf 'Plain Group\n.')"; do
+    reset_parts
+    platform_fallback_group=${bad%.}
+    if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+    grep -Fq 'platform_fallback_group must refer to one existing' "$CRASHDIR/error"
+    parts_unmodified
+    outbound_unmodified
+done
+reset_parts
+platform_fallback_group='Plain Group'
+printf '  - {name: Plain Group, type: select}\n' >>"$TMPDIR/proxy-groups.yaml"
+if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+grep -Fq 'platform_fallback_group must refer to one existing' "$CRASHDIR/error"
+parts_unmodified
+
+# A reserved name is unavailable in either namespace, regardless of quoting.
+for part in proxies proxy-groups; do
+    for reserved in SC-PLATFORM SC-PLATFORM-OPTIMIZED; do
+        reset_parts
+        indent='  '
+        [ "$part" != proxies ] || indent=
+        printf "%s- {type: direct, 'name': '%s'}\n" "$indent" "$reserved" >>"$TMPDIR/$part.yaml"
+        cp "$TMPDIR/$part.yaml" "$CRASHDIR/collision"
+        if platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+        grep -Fq "reserved proxy or group name $reserved already used" "$CRASHDIR/error"
+        parts_unmodified
+        cmp "$CRASHDIR/collision" "$TMPDIR/$part.yaml"
+    done
+done
+
+# If replacing a later split fails, restore every original split before returning.
+reset_parts
+platform_fallback_group='Plain Group'
+if (
+    mv() {
+        case "$2" in
+            */merged/proxy-groups.yaml) return 1 ;;
+            *) command mv "$@" ;;
+        esac
+    }
+    platform_prepare_yaml
+) 2>"$CRASHDIR/error"; then exit 1; fi
+grep -Fq 'cannot install generated proxy-groups.yaml' "$CRASHDIR/error"
+parts_unmodified
+outbound_unmodified
+
+# Disabling the switch restores the old preset and does not validate or clear
+# the saved backup. The exact capability gate applies only while enabled.
+reset_parts
+platform_optimize=OFF platform_fallback_group=Missing
+platform_prepare_yaml
+outbound_unmodified
+grep -qxF " - 'RULE-SET,shellcrash-platform-steam_web,Plain Group'" "$TMPDIR/rules.yaml"
+grep -qxF " - 'RULE-SET,shellcrash-platform-steam_downloads,DIRECT'" "$TMPDIR/rules.yaml"
+platform_check_core "$CRASHDIR/absent core"
+platform_optimize=ON
+fake_core="$CRASHDIR/fake core"
+cat >"$fake_core" <<'EOF'
+#!/bin/sh
+[ "$1" = -v ] || exit 1
+printf 'Mihomo Meta test linux amd64\nUse tags: with_gvisor,%s with_ebpf\n' "$FAKE_TAG"
+EOF
+chmod +x "$fake_core"
+if FAKE_TAG=without_platform_direct platform_check_core "$fake_core" 2>"$CRASHDIR/error"; then exit 1; fi
+grep -Fq 'requires a Mihomo build with the platform_direct tag' "$CRASHDIR/error"
+FAKE_TAG=platform_direct platform_check_core "$fake_core"
+unset platform_optimize platform_fallback_group platform_default_group platform_steam_downloads
 
 # Exercise the real configuration menu, persist a group with shell syntax,
 # clear only one choice, and enter/back out of the independent Leigod submenu.
@@ -205,4 +320,33 @@ a
 EOF
 [ -z "$platform_default_group" ]
 [ "$platform_steam_downloads" = DIRECT ]
-printf 'Platform routing selection, quoting, preset and precedence passed\n'
+set_platform_routing >"$CRASHDIR/menu" <<'EOF'
+a
+3
+b
+3
+o
+0
+EOF
+grep -Fq 'Steam web, store and community: SC-PLATFORM' "$CRASHDIR/menu"
+grep -Fq 'Steam content downloads: DIRECT' "$CRASHDIR/menu"
+[ "$platform_optimize" = ON ]
+[ "$platform_fallback_group" = "$(sed -n '2p' "$CRASHDIR/expected-groups")" ]
+(
+    cd "$CRASHDIR"
+    expected=$platform_fallback_group
+    unset platform_optimize platform_fallback_group platform_default_group
+    . "$config"
+    [ "$platform_optimize" = ON ]
+    [ "$platform_fallback_group" = "$expected" ]
+    [ "$platform_default_group" = 'Plain Group' ]
+    [ ! -e marker ]
+)
+set_platform_routing >"$CRASHDIR/menu" <<'EOF'
+o
+0
+EOF
+grep -Fq 'Steam web, store and community: Plain Group' "$CRASHDIR/menu"
+( unset platform_optimize; . "$config"; [ "$platform_optimize" = OFF ] )
+[ "$platform_fallback_group" = "$(sed -n '2p' "$CRASHDIR/expected-groups")" ]
+printf 'Platform routing selection, quoting, optimization and precedence passed\n'
