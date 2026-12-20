@@ -496,6 +496,10 @@ modify_yaml() {
     add_custom_inbounds_and_rules
     if [ "$redir_mod" = Ebpf ]; then
         ebpf_write_listener || return 1
+        if [ "${leigod_mode:-OFF}" = ON ]; then
+            . "$CRASHDIR/libs/leigod.sh" || return 1
+            leigod_prepare_yaml || return 1
+        fi
     fi
     merger_yaml || return 1
     test_yaml || return 1

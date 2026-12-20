@@ -164,6 +164,14 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 
 将文件复制到实际 ShellCrash 安装目录（`$CRASHDIR/CrashCore.ebpf`），不要替换普通核心。若要将手动安装的核心切回自动管理，请停止 ShellCrash，将专用核心及已有的 `.ebpf-core-release` 记录移至备份目录，再以 eBPF 模式启动。跨架构预下载时手动选择目标架构的资产。独立运行及源码编译见 [mihomo Fork](https://github.com/HUMANTIEN/mihomo)。
 
+### 雷神游戏分流（实验性，可选）
+
+适用于 OpenWrt 上使用 eBPF **仅 LAN** 模式，并且已通过雷神官方 APP 启动加速会话的路由器。此模式不会修改雷神的账号、设备绑定或官方配置文件。Mihomo 根据域名规则选择带独立路由标记的 IPv4 出站，交给雷神当前会话的 TProxy 监听器；普通规则仍按原顺序执行。依赖 `jq`、`ip-full`、`iptables`（与雷神相同的后端）、`iptables-restore` 和 `netstat`。
+
+打开 **功能设置 (2) → 雷神游戏分流 (9)**，选择开启并重启服务。默认关闭；在同一菜单可查看当前会话的游戏 ID，或配置游戏 ID 与已有 `RULE-SET` 的映射（例如 `游戏ID:steam`，多个映射以空格分隔，直接回车清空）。对应配置项为 `leigod_mode` 和 `leigod_rule_map`。匹配已有规则集的位置不变，未映射的会话则从雷神下发的 `s5d`/`s5x` 域名规则自动更新。不将 DNS 专用规则、裸 IP 或端口范围当成域名。切换/停止 APP 会话将更新本地规则提供器，不要求重启核心；同时存在多个无法区分的主机会话时不选择该类出口。切换 eBPF 劫持范围前请先关闭雷神分流。
+
+本功能使用 IPv4 路由表 `199`、规则优先级 `98` 和三个独立的 `0x53430001`–`0x53430003` 标记；应确保未被其他服务使用。停止 ShellCrash 时清理自己的资源，不清理雷神规则。恢复原有分流只需将 `leigod_mode=OFF` 后重启。现阶段仅在雷神 iptables TProxy 后端、Steam HTTPS 链路上完成实机验证；其他游戏协议、UDP 游戏服务器和设备授权范围仍需验证。不保证雷神未授权的设备或游戏可被加速。
+
 ### 使用配置文件 DNS（关闭 DNS 覆写）
 
 在 **功能设置 → DNS 设置** 选择 `b) 使用配置文件 DNS（关闭 DNS 覆写）`，保存后重启。ShellCrash 保留配置中的 DNS 设置，不再生成 MIX、Route 或 Redir 模式的 DNS 配置。切回原模式即可恢复 DNS 自动生成。

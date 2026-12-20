@@ -31,6 +31,10 @@ ebpf_menu_check() {
 # Leave both stored lists empty so startup can discover the current LAN.
 ebpf_menu_validate() (
     firewall_area=$1
+    if [ "${leigod_mode:-OFF}" = ON ] && [ "$firewall_area" != 1 ]; then
+        printf '%s\n' "$SET_LEIGOD_SCOPE_LOCK" >&2
+        return 1
+    fi
     . "$CRASHDIR/libs/ebpf_config.sh" || return 1
     . "$CRASHDIR/libs/ebpf_lan.sh" || return 1
     if ! ebpf_lan_resolve "${2:-}"; then

@@ -14,6 +14,9 @@ fi
 . "$CRASHDIR/libs/ebpf_runtime.sh"
 umask 077
 rm -f "$TMPDIR/ebpf.status" "$TMPDIR/ebpf-start.log"
+if [ "${leigod_mode:-OFF}" = ON ]; then
+    /bin/sh "$CRASHDIR/starts/leigod_watch.sh" start "$$" || exit 1
+fi
 fifo="$TMPDIR/ebpf-log.$$"
 mkfifo "$fifo" || exit 1
 # Capture the attach result without storing a persistent log stream in RAM.

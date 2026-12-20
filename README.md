@@ -164,6 +164,14 @@ When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or ip
 
 Copy the file to the actual ShellCrash installation directory (`$CRASHDIR/CrashCore.ebpf`), without replacing the ordinary core. To return from a custom installation to automatic core management, stop ShellCrash, move the dedicated core and any `.ebpf-core-release` record to a backup location, and restart in eBPF mode. When downloading on a different architecture, select the target architecture manually. See the [Mihomo fork](https://github.com/HUMANTIEN/mihomo) for standalone operation and source builds.
 
+### Leigod game routing (experimental, optional)
+
+For OpenWrt with Mihomo eBPF LAN-only mode, configuration overrides enabled and the original Leigod plugin using its iptables TProxy backend. Install and authorize the plugin separately. ShellCrash does not modify device authorization or vendor configuration. Dependencies: `jq`, `ip-full`, `iptables`, `iptables-restore` and `netstat`.
+
+Open **Settings (2) → Leigod game routing (9)**, enable the feature and restart. The same menu displays active game IDs and accepts optional mappings to existing Mihomo rule sets, e.g. `game-id:steam` (space-separated; blank clears the mapping). Existing rule priority is preserved for mapped rule sets; unmapped sessions use domain rules provided by Leigod. Game changes update the local rule providers without restarting Mihomo. Disable the feature before changing the eBPF interception scope.
+
+Only matching IPv4 game traffic is handed off using dedicated routing marks and table 199 (priority 98). Other traffic retains the normal Mihomo rules. Steam HTTPS and UDP handoff have been verified; actual UDP gameplay, other games and supported device authorization remain subject to verification. The feature is disabled by default.
+
 ### Use DNS from configuration (disable DNS override)
 
 Under **Settings → DNS settings**, select `b) Use DNS from configuration (disable DNS override)` and restart. ShellCrash preserves the configuration's DNS settings instead of generating its MIX, Route or Redir DNS settings. Select a previous DNS mode to restore automatic generation.
