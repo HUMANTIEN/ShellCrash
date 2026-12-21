@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
-  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-66888b8f8379"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-09ddb78c0c77"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -33,14 +33,14 @@
 | 功能 | 新增能力 |
 | --- | --- |
 | Mihomo eBPF | 基于 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 与 [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf)；支持本机、旁路由、LAN、容器和混合透明代理。 |
-| 上游升级 | sing-ebpf `v0.1.0-beta.6`，TC UDP SOCKMAP／直接查找回退及运行诊断；保留 ARP 冷邻居修复。 |
+| 上游升级 | sing-ebpf `3f431f8a79d6`（beta.6 后 7 个提交），吸收后端、资源归属和策略重构；保留 TC UDP 兼容回退和 ARP 修复。 |
 | 网络识别 | 自动探测 LAN 接口和真实直连 CIDR，识别单臂旁路由候选；兼容手工指定容器网桥和网段。 |
 | DNS | 保留订阅 DNS、独立控制本机/下游劫持、按源 CIDR 选择 Real-IP/Fake-IP、按策略抑制 AAAA 或返回 Fake-IPv6。 |
 | 面板 | 在原端口设置中配置 LAN API，复用原密码，按指定接口和 IPv4 源网段放行；不同时开放代理和 DNS 监听端口。 |
 | 自动维护 | 识别架构和发行版，按代理模式补齐缺失依赖；校验 AMD64/ARM64 专用核心并升级自动管理版本；保留手动内核。 |
 | 下载与菜单 | 安装和更新支持 GitHub 加速列表及自定义 HTTPS 加速前缀，整合路由、DNS、面板设置，并改进宽窄终端布局。 |
 
-此前 eBPF 版本已在 ImmortalWrt 真机隔离网络验证旁路由、本机、混合、TCP/UDP 及 DNS 策略；beta.6 新版已通过 Linux 回归及双架构发布构建，尚未重新完成真机流量测试。
+此前 eBPF 版本已在 ImmortalWrt 真机隔离网络验证旁路由、本机、混合、TCP/UDP 及 DNS 策略；当前上游版本已在真机隔离环境重测 TUN IPv4/IPv6 TCP、UDP、DNS、严格来源筛选和 Ethernet 共存。
 
 **OpenWrt 自动补依赖：** 启动时识别 APK／opkg，按已选模式和 nftables／iptables 后端安装实际缺少的工具与模块。Tun／Mix 检查 TUN，TProxy 检查对应后端，eBPF 继续按所选数据平面检查。仅使用设备配置的软件源；内核不匹配时停止并报错，不强制升级内核、不替换 dnsmasq，也不安装 OpenClash、LuCI 或 Ruby。
 
@@ -114,7 +114,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 
 ### eBPF 透明代理（可选）
 
-本版本的专用内核采用 [sing-ebpf v0.1.0-beta.6](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.6) 上游后端，包括 TC UDP 查找兼容回退和运行时诊断改进；原有 DNS 策略、IPv6 保护与邻居修复保留。已有自动管理的旧核心会在下次启动时升级，手动安装的核心不会被覆盖。
+本版本的专用内核固定 [sing-ebpf `3f431f8a79d6`](https://github.com/CHIZI-0618/sing-ebpf/tree/3f431f8a79d6fb3f76e81619e735228a076efafd) 上游后端，保留 DNS 策略、IPv6 保护与邻居修复。新增的残留 TC 过滤器清理 API 不会在共用接口上自动扫除其他实例的规则。已有自动管理的旧核心会在下次启动时升级，手动安装的核心不会被覆盖。
 
 新增 `Ebpf` 路由模式，原有 Redir、Mix、TProxy、Tun、纯代理及主旁路模式保持不变。
 
@@ -123,7 +123,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 3. 本机默认使用 TC（仅默认出口的本机流量，不接管转发包）；可改用 cgroup v2。混合模式选择 cgroup 时必须指定不包含桥接容器的非根 cgroup 路径，避免容器 socket 在到达桥接接口前被重定向。
 4. 保存并重启 ShellCrash。启动状态会检查实际 eBPF 入站就绪日志，失败不会回退到另一种透明代理。诊断文件为运行目录下的 `ebpf-start.log`；配置检测失败可查看 `error.yaml`。
 
-**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-66888b8f8379)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
+**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-09ddb78c0c77)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
 
 其他系统或架构以及离线安装需手动将兼容的 `CrashCore.ebpf` 放入安装目录。也可从 Actions 的 **Build eBPF core** 下载 Linux amd64/arm64 构建产物（校验 `CrashCore.ebpf.sha256`），或从 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 自行编译 `with_gvisor,with_ebpf` 版本并保留 Go 构建信息。自动下载需要 `curl`、CA 证书、`gzip`、`sha256sum` 和用于检查构建标签的 `strings` 或 Go。
 
@@ -152,7 +152,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
     *) echo '没有对应的预编译核心' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-66888b8f8379'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-09ddb78c0c77'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"
@@ -173,6 +173,8 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 ### 游戏平台分流与雷神联动
 
 **优化直连（`o`）**：更新脚本和专用核心后，进入 **配置文件管理 → 游戏平台分流（`f`）** 开启。已接管设备的已知平台域名进入 `SC-PLATFORM`，默认选中 `SC-PLATFORM-OPTIMIZED`，不使用代理节点。若直连不可用，用 **备用策略组（`b`）** 添加现有组，重启后在面板手动切换 `SC-PLATFORM`；不会自动把流量送往代理。旧预设（`a`）保留，单项设置和显式自定义规则仍优先。
+
+在 Zashboard 中，请到 **代理 → 代理组** 搜索 `SC-PLATFORM`，展开后选择 `SC-PLATFORM-OPTIMIZED`、`DIRECT` 或已配置的备用组；它不是「节点池」里的订阅节点。找不到时，检查面板连接的是当前路由器的 Mihomo 控制器而非旧后端，清除搜索／文件夹筛选并刷新。也可以在 ShellCrash 的「游戏平台分流」按 `s` 切换运行中的出口，无需重启。为某个平台单独设定策略时，开启优化后也可显式选 `SC-PLATFORM`。
 
 优化出口从直连解析和两个 DoH 服务（`doh.pub`、`doh.360.cn`）收集地址，对 TCP 443 进行有限并发的原域名 TLS 验证。探测不发送 HTTP 请求或客户端数据，不修改原握手；UDP 和其他端口沿用普通直连。没有可用地址时会失败，不保证平台登录、页面完整加载或对局体验。
 

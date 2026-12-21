@@ -21,7 +21,9 @@ platform_effective_target() {
     local explicit
     explicit=$(platform_target "$1"; printf .)
     explicit=${explicit%.}
-    if [ -n "$explicit" ]; then
+    # Keep explicit optimized choices saved but dormant when switching off
+    # the optimizer, since the generated selector no longer exists.
+    if [ -n "$explicit" ] && [ "$explicit" != SC-PLATFORM ]; then
         printf '%s' "$explicit"
     elif platform_optimize_enabled; then
         printf '%s' SC-PLATFORM
@@ -38,12 +40,21 @@ platform_optimize_enabled() {
 }
 
 platform_routing_available() {
-    [ "${crashcore:-}" = meta ] && [ "${disoverride:-}" != 1 ]
+    # bfstart uses Mihomo when no core has been selected yet.
+    [ "${crashcore:-meta}" = meta ] && [ "${disoverride:-}" != 1 ]
 }
 
 platform_routing_enabled() {
-    platform_optimize_enabled ||
-        [ -n "${platform_default_group:-}${platform_steam_web:-}${platform_steam_downloads:-}${platform_epic_store:-}${platform_ea_store:-}${platform_ubisoft_store:-}${platform_battlenet_store:-}" ]
+    local target
+    if platform_optimize_enabled || [ -n "${platform_default_group:-}" ]; then
+        return 0
+    fi
+    # Saved explicit optimizer choices are dormant while the selector is off.
+    for target in "${platform_steam_web:-}" "${platform_steam_downloads:-}" "${platform_epic_store:-}" \
+        "${platform_ea_store:-}" "${platform_ubisoft_store:-}" "${platform_battlenet_store:-}"; do
+        case "$target" in ''|SC-PLATFORM) ;; *) return 0 ;; esac
+    done
+    return 1
 }
 
 # Read the group names from the same block sequence used by the merger. Recognize
@@ -246,7 +257,7 @@ platform_prepare_yaml() (
     provider_indent=${provider_indent:-'  '}
     rule_indent=$(platform_sequence_indent "$rules") || return 1
     : >"$stage/merged/rule-providers.yaml" && : >"$stage/rules" || return 1
-    parts='rule-providers.yaml rules.yaml'
+    parts=
     groups_loaded=0
 
     if platform_optimize_enabled; then
@@ -281,7 +292,7 @@ platform_prepare_yaml() (
                 { [ -z "$fallback" ] || printf ", '%s'" "$fallback"; } &&
                 printf ']}\n'
         } >"$stage/merged/proxy-groups.yaml" || return 1
-        parts="$parts proxies.yaml proxy-groups.yaml"
+        parts='proxies.yaml proxy-groups.yaml'
     fi
 
     for id in $(platform_ids); do
@@ -324,39 +335,42 @@ platform_prepare_yaml() (
         printf "%s- 'RULE-SET,%s,%s'\n" "$rule_indent" "$provider" "$quoted" >>"$stage/rules" || return 1
     done
 
-    # Preserve ShellCrash custom rules and its node bypass, then insert before
-    # the first subscription rule (including a terminal MATCH when present).
-    awk '
-        NR == FNR { injected[++n] = $0; next }
-        function insert_rules(    i) { for (i = 1; i <= n; ++i) print injected[i]; done = 1 }
-        !done && !/^[ \t]*(#|$)/ && !/ #自定义规则$| #节点绕过$| #雷神联动$/ { insert_rules() }
-        { print }
-        END { if (!done) insert_rules() }
-    ' "$stage/rules" "$rules" >"$stage/merged/rules.yaml" || return 1
-    awk '{ print }' "$providers" >>"$stage/merged/rule-providers.yaml" || return 1
+    if [ -s "$stage/rules" ]; then
+        # Preserve custom rules and node bypass, then insert before the first
+        # subscription rule (including a terminal MATCH when present).
+        awk '
+            NR == FNR { injected[++n] = $0; next }
+            function insert_rules(    i) { for (i = 1; i <= n; ++i) print injected[i]; done = 1 }
+            !done && !/^[ \t]*(#|$)/ && !/ #自定义规则$| #节点绕过$| #雷神联动$/ { insert_rules() }
+            { print }
+            END { if (!done) insert_rules() }
+        ' "$stage/rules" "$rules" >"$stage/merged/rules.yaml" || return 1
+        awk '{ print }' "$providers" >>"$stage/merged/rule-providers.yaml" || return 1
 
-    if [ -L "$provider_dir" ] || ! mkdir -p "$provider_dir"; then
-        platform_routing_error "cannot use provider directory $provider_dir."
-        return 1
+        if [ -L "$provider_dir" ] || ! mkdir -p "$provider_dir"; then
+            platform_routing_error "cannot use provider directory $provider_dir."
+            return 1
+        fi
+        for file in "$stage"/shellcrash-platform-*.yaml; do
+            dest="$provider_dir/${file##*/}"
+            if [ -L "$dest" ] || { [ -e "$dest" ] && { [ ! -f "$dest" ] || ! cmp -s "$file" "$dest"; }; }; then
+                platform_routing_error "provider file collision at $dest."
+                return 1
+            fi
+        done
+        for file in "$stage"/shellcrash-platform-*.yaml; do
+            dest="$provider_dir/${file##*/}"
+            if [ ! -e "$dest" ] && ! (
+                set -C
+                exec 3>"$dest" || exit 1
+                cat "$file" >&3 || { rm -f "$dest"; exit 1; }
+            ); then
+                platform_routing_error "cannot write provider file $dest."
+                return 1
+            fi
+        done
+        parts="rule-providers.yaml rules.yaml $parts"
     fi
-    for file in "$stage"/shellcrash-platform-*.yaml; do
-        dest="$provider_dir/${file##*/}"
-        if [ -L "$dest" ] || { [ -e "$dest" ] && { [ ! -f "$dest" ] || ! cmp -s "$file" "$dest"; }; }; then
-            platform_routing_error "provider file collision at $dest."
-            return 1
-        fi
-    done
-    for file in "$stage"/shellcrash-platform-*.yaml; do
-        dest="$provider_dir/${file##*/}"
-        if [ ! -e "$dest" ] && ! (
-            set -C
-            exec 3>"$dest" || exit 1
-            cat "$file" >&3 || { rm -f "$dest"; exit 1; }
-        ); then
-            platform_routing_error "cannot write provider file $dest."
-            return 1
-        fi
-    done
     for part in $parts; do
         if ! mv -f "$TMPDIR/$part" "$stage/original/$part" || ! mv -f "$stage/merged/$part" "$TMPDIR/$part"; then
             platform_routing_error "cannot install generated $part."

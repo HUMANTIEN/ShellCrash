@@ -232,26 +232,39 @@ parts_unmodified
 outbound_unmodified
 
 # Disabling the switch restores the old preset and does not validate or clear
-# the saved backup. The exact capability gate applies only while enabled.
+# saved choices pointing to the generated group. It no longer exists when off.
 reset_parts
-platform_optimize=OFF platform_fallback_group=Missing
+platform_optimize=OFF platform_fallback_group=Missing platform_steam_web=SC-PLATFORM
 platform_prepare_yaml
 outbound_unmodified
 grep -qxF " - 'RULE-SET,shellcrash-platform-steam_web,Plain Group'" "$TMPDIR/rules.yaml"
 grep -qxF " - 'RULE-SET,shellcrash-platform-steam_downloads,DIRECT'" "$TMPDIR/rules.yaml"
 platform_check_core "$CRASHDIR/absent core"
+
+# A saved optimized choice alone must not break startup after disabling it,
+# including when switching to a different core or disabling config overrides.
+reset_parts
+unset platform_default_group platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store
+if platform_routing_enabled; then exit 1; fi
+crashcore=singbox disoverride=1 platform_prepare_yaml
+parts_unmodified
+outbound_unmodified
+
 platform_optimize=ON
-fake_core="$CRASHDIR/fake core"
+fake_core="$TMPDIR/CrashCore"
 cat >"$fake_core" <<'EOF'
 #!/bin/sh
-[ "$1" = -v ] || exit 1
-printf 'Mihomo Meta test linux amd64\nUse tags: with_gvisor,%s with_ebpf\n' "$FAKE_TAG"
+case "$1" in
+    -v) printf 'Mihomo Meta test linux amd64\nUse tags: with_gvisor,%s with_ebpf\n' "$FAKE_TAG" ;;
+    -t) exit 0 ;;
+    *) exit 1 ;;
+esac
 EOF
 chmod +x "$fake_core"
 if FAKE_TAG=without_platform_direct platform_check_core "$fake_core" 2>"$CRASHDIR/error"; then exit 1; fi
 grep -Fq 'requires a Mihomo build with the platform_direct tag' "$CRASHDIR/error"
 FAKE_TAG=platform_direct platform_check_core "$fake_core"
-unset platform_optimize platform_fallback_group platform_default_group platform_steam_downloads
+unset platform_optimize platform_fallback_group platform_default_group platform_steam_downloads platform_steam_web
 
 # Exercise the real configuration menu, persist a group with shell syntax,
 # clear only one choice, and enter/back out of the independent Leigod submenu.
@@ -349,4 +362,129 @@ EOF
 grep -Fq 'Steam web, store and community: Plain Group' "$CRASHDIR/menu"
 ( unset platform_optimize; . "$config"; [ "$platform_optimize" = OFF ] )
 [ "$platform_fallback_group" = "$(sed -n '2p' "$CRASHDIR/expected-groups")" ]
+
+# Offer the generated selector even before the default Mihomo core is set
+# explicitly and the saved subscription has any generated entries.
+unset crashcore
+set_platform_routing >"$CRASHDIR/menu" <<'EOF'
+o
+1
+3
+0
+EOF
+[ "$platform_optimize" = ON ]
+[ "$platform_steam_web" = SC-PLATFORM ]
+( unset platform_steam_web; . "$config"; [ "$platform_steam_web" = SC-PLATFORM ] )
+crashcore=meta
+
+# Start from the same files used by the config generator and chooser. Every
+# platform overrides the optimizer default, so no generated rule targets it
+# directly. A custom group explicitly opts in; subscription groups do not.
+cat >"$CRASHDIR/yamls/config.yaml" <<'EOF'
+proxies:
+  - {name: Original node, type: direct}
+proxy-groups:
+  - {name: Subscription, type: select, include-all: true}
+  - {name: Explicit, type: select, proxies: [Original node]}
+rules:
+  - MATCH,Subscription
+EOF
+cat >"$CRASHDIR/yamls/proxy-groups.yaml" <<'EOF'
+  - name: Manual platform
+    type: select
+    proxies:
+      - DIRECT
+      - SC-PLATFORM
+EOF
+set_platform_routing >"$CRASHDIR/menu" <<'EOF'
+1
+4
+0
+EOF
+[ "$platform_steam_web" = 'Manual platform' ]
+(
+    . "$scripts/starts/clash_modify.sh"
+    core_config="$CRASHDIR/yamls/config.yaml"
+    redir_mod=Redir dns_mod=fake-ip hosts_opt=OFF
+    mix_port=7890 redir_port=7892 tproxy_port=7893 dns_port=1053 db_port=9090 routing_mark=0
+    platform_fallback_group= platform_epic_store=Subscription platform_ea_store=DIRECT
+    platform_ubisoft_store=Explicit platform_battlenet_store=DIRECT
+    FAKE_TAG=platform_direct modify_yaml || exit 1
+    generated="$TMPDIR/config.yaml"
+    grep -qxF '  - {name: SC-PLATFORM, type: select, proxies: [SC-PLATFORM-OPTIMIZED, DIRECT]}' "$generated"
+    grep -qxF '  - {name: Subscription, type: select, include-all: true}' "$generated"
+    grep -qxF '  - {name: Explicit, type: select, proxies: [Original node]}' "$generated"
+    grep -qxF '      - SC-PLATFORM' "$generated"
+    grep -qxF " - 'RULE-SET,shellcrash-platform-steam_web,Manual platform'" "$generated"
+    grep -qxF ' - MATCH,Subscription' "$generated"
+    if grep -Eq 'RULE-SET,shellcrash-platform-[a-z_]+,SC-PLATFORM' "$generated"; then exit 1; fi
+)
+
+# The runtime choice calls the controller for this selector only and preserves
+# names with quotes or backslashes in the JSON body.
+cat > "$CRASHDIR/libs/controller.sh" <<'EOF'
+controller_auth_header() { printf '%s\n' 'X-Test-Authorization: fixture-only'; }
+controller_url() { printf 'http://127.0.0.1:9090%s\n' "$1"; }
+EOF
+curl() {
+    printf '%s\n' "$@" >"$CRASHDIR/request"
+    return "${curl_status:-0}"
+}
+msg_alert() { printf '%s\n' "$*"; }
+set_platform_routing >"$CRASHDIR/menu" <<'EOF'
+s
+1
+0
+EOF
+grep -qxF 'http://127.0.0.1:9090/proxies/SC-PLATFORM' "$CRASHDIR/request"
+grep -qxF '{"name":"SC-PLATFORM-OPTIMIZED"}' "$CRASHDIR/request"
+grep -qxF 'X-Test-Authorization: fixture-only' "$CRASHDIR/request"
+platform_fallback_group='Flow "name" \ west'
+platform_menu_switch >"$CRASHDIR/menu" <<'EOF'
+3
+EOF
+grep -qxF '{"name":"Flow \"name\" \\ west"}' "$CRASHDIR/request"
+curl_status=22
+platform_menu_switch >"$CRASHDIR/menu" <<'EOF'
+2
+EOF
+grep -Fq 'Not switched.' "$CRASHDIR/menu"
+grep -qxF '{"name":"DIRECT"}' "$CRASHDIR/request"
+
+# Prevent disabling the selector while explicit custom rules/groups use it.
+platform_menu_toggle >"$CRASHDIR/menu"
+grep -Fq 'yamls/proxy-groups.yaml' "$CRASHDIR/menu"
+[ "$platform_optimize" = ON ]
+cat >"$CRASHDIR/yamls/proxy-groups.yaml" <<'EOF'
+  - {name: Manual platform, type: select, proxies: [DIRECT, 'SC-PLATFORM-OPTIMIZED']}
+EOF
+platform_menu_toggle >"$CRASHDIR/menu"
+grep -Fq 'yamls/proxy-groups.yaml' "$CRASHDIR/menu"
+[ "$platform_optimize" = ON ]
+cat >"$CRASHDIR/yamls/proxy-groups.yaml" <<'EOF'
+  - {name: SC-PLATFORM-backup, type: select, proxies: [DIRECT]} # not a reference to SC-PLATFORM
+EOF
+printf "%s\n" " - 'IP-CIDR,192.0.2.0/24,SC-PLATFORM,no-resolve' # custom rule" >"$CRASHDIR/yamls/rules.yaml"
+platform_menu_toggle >"$CRASHDIR/menu"
+grep -Fq 'yamls/rules.yaml' "$CRASHDIR/menu"
+[ "$platform_optimize" = ON ]
+printf '%s\n' '# - MATCH,SC-PLATFORM' >"$CRASHDIR/yamls/rules.yaml"
+platform_menu_toggle >"$CRASHDIR/menu"
+[ "$platform_optimize" = OFF ]
+( unset platform_optimize; . "$config"; [ "$platform_optimize" = OFF ] )
+# The existing custom-rule menu must offer the pending optimized selector
+# without requiring a running controller or a restart.
+cat >"$CRASHDIR/libs/web_save.sh" <<'EOF'
+get_save() { return 1; }
+EOF
+platform_optimize=ON
+. "$scripts/menus/override.sh"
+setrules >"$CRASHDIR/menu" <<'EOF'
+1
+1
+example.invalid
+3
+0
+EOF
+grep -Fxq -- '- DOMAIN-SUFFIX,example.invalid,SC-PLATFORM' "$CRASHDIR/yamls/rules.yaml"
 printf 'Platform routing selection, quoting, optimization and precedence passed\n'

@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
-  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-66888b8f8379"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20beta.6-4263eb?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-09ddb78c0c77"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -33,14 +33,14 @@ The original Mihomo, sing-box, Redir, TProxy, Tun and Mix support is retained.
 | Feature | Addition |
 | --- | --- |
 | Mihomo eBPF | Local, side-router, LAN, container and hybrid transparent proxying with [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) and [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf). |
-| Upstream upgrade | sing-ebpf `v0.1.0-beta.6`, TC UDP SOCKMAP/direct lookup fallback, runtime diagnostics, and retained cold-neighbor ARP repair. |
+| Upstream upgrade | sing-ebpf `3f431f8a79d6` (seven commits after beta.6), backend, ownership and policy refactoring; retains TC UDP lookup fallback and ARP repair. |
 | LAN detection | Discover downstream interfaces and actual connected CIDRs; identify possible one-arm routers; manually specify container bridges when needed. |
 | DNS | Preserve subscription DNS, independently select local/downstream hijacking, choose Real-IP/Fake-IP per source CIDR, and suppress AAAA or synthesize protected IPv6 answers. |
 | Dashboard | Reuse the panel secret and restrict LAN API access to configured interfaces and IPv4 source networks. The mixed proxy and DNS listeners remain loopback-only. |
 | Maintenance | Detect architectures and distributions, install missing mode-specific dependencies, and verify and update managed amd64/arm64 cores without overwriting manual binaries. |
 | Downloads and menus | Installation and updates support GitHub accelerator prefixes, custom sources and integrated routing, DNS and panel settings in responsive terminal layouts. |
 
-Earlier eBPF releases were tested on ImmortalWrt hardware with isolated local, side-router, hybrid, TCP/UDP and DNS traffic. The beta.6 upgrade passes Linux regression checks and both release builds; its hardware traffic retest is pending.
+Earlier eBPF releases were tested on ImmortalWrt hardware with isolated local, side-router, hybrid, TCP/UDP and DNS traffic. The current upstream revision passed isolated raw TUN IPv4/IPv6 TCP, UDP, DNS, strict-source and Ethernet coexistence regressions on hardware.
 
 **OpenWrt dependencies:** Startup detects APK or opkg and installs missing tools or modules for the selected mode and nftables/iptables backend. Tun/Mix checks TUN, TProxy checks the configured backend, and eBPF uses its own data-plane checks. ShellCrash uses only the configured repositories and stops on kernel incompatibility; it does not force a kernel upgrade, replace dnsmasq, or install OpenClash, LuCI or Ruby.
 
@@ -114,7 +114,7 @@ Import a valid Mihomo configuration or subscription before enabling eBPF below. 
 
 ### Optional eBPF transparent proxy
 
-The dedicated core uses the upstream [sing-ebpf v0.1.0-beta.6](https://github.com/CHIZI-0618/sing-ebpf/tree/v0.1.0-beta.6) backend, including TC UDP lookup fallback and runtime diagnostic improvements. Existing DNS policies, IPv6 protection and the neighbor repair are retained. Managed older cores upgrade on the next startup; manually supplied cores are preserved.
+The dedicated core pins [sing-ebpf `3f431f8a79d6`](https://github.com/CHIZI-0618/sing-ebpf/tree/3f431f8a79d6fb3f76e81619e735228a076efafd). DNS policies, IPv6 protection and neighbor repair are retained. The new stale TC filter cleanup API is not invoked automatically on shared interfaces. Managed older cores upgrade on next startup; manually supplied cores are preserved.
 
 The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and bypass modes are unchanged.
 
@@ -123,7 +123,7 @@ The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and b
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 
-**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-66888b8f8379) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
+**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-09ddb78c0c77) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
 
 For other systems or architectures, or for offline installation, place a compatible `CrashCore.ebpf` in that directory yourself. Linux amd64/arm64 builds are also available as artifacts from **Build eBPF core** in Actions (verify `CrashCore.ebpf.sha256`), or build [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) with `with_gvisor,with_ebpf` and retain Go build metadata. Automatic downloads need `curl`, CA certificates, `gzip`, `sha256sum`, and `strings` or Go to check the build tag.
 
@@ -152,7 +152,7 @@ When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or ip
     *) echo 'No prebuilt core for this architecture' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-66888b8f8379'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-09ddb78c0c77'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"
@@ -173,6 +173,8 @@ Requires a dedicated core advertising `ebpf_strict_source`. The TUN uses its own
 ### Gaming platform routing and optional Leigod
 
 **Optimized direct (`o`):** Update the scripts and dedicated core, then enable this option under **Configuration management → Gaming platform routing (`f`)**. Known platform domains for intercepted devices use `SC-PLATFORM`, initially set to `SC-PLATFORM-OPTIMIZED`, with no proxy node. Add an existing group with **Backup group (`b`)**, restart, and select that group manually in the dashboard if direct access fails. The older preset (`a`) remains available; explicit per-platform choices and custom rules take precedence.
+
+In Zashboard, look under **Proxies → Proxy groups** for `SC-PLATFORM`. Expand it to choose `SC-PLATFORM-OPTIMIZED`, `DIRECT`, or the configured backup. It is not a subscription provider node. If the group is missing, check that the dashboard points to the active controller, clear search or folder filters, and refresh. ShellCrash's gaming menu also offers `s` to switch the running group without restarting. With optimization enabled, you can explicitly select `SC-PLATFORM` for an individual platform.
 
 The outbound collects candidates from direct DNS and two DoH services (`doh.pub`, `doh.360.cn`), then performs bounded certificate-verified TLS probes for TCP port 443. Probes send no HTTP requests or client data and do not alter client handshakes. UDP and other ports use ordinary direct connections. This does not guarantee a complete page load, successful game login, or low gameplay latency.
 
