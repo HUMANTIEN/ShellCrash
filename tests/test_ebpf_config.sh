@@ -28,6 +28,7 @@ ebpf_cgroup_path=
 ipv6_redir=ON
 dns_redir=ON
 mix_port=7890
+authentication='user:pass'
 redir_port=7892
 tproxy_port=7893
 db_port=9090
@@ -169,7 +170,7 @@ rules:
 EOF
 cat >"$CRASHDIR/yamls/user.yaml" <<'EOF'
 tun: {enable: false}
-allow-lan: false
+allow-lan: true
 log-level: info
 listeners:
   - type: http
@@ -195,10 +196,11 @@ contains '    name: existing-user' "$config"
 contains '  - name: existing-other' "$config"
 contains '  - name: shellcrash-ebpf' "$config"
 contains 'external-controller: 127.0.0.1:9090' "$config"
-contains 'allow-lan: false' "$config"
-contains 'bind-address: 127.0.0.1' "$config"
+contains 'allow-lan: true' "$config"
+contains "bind-address: '*'" "$config"
 contains 'redir-port: 0' "$config"
 contains 'tproxy-port: 0' "$config"
+contains 'authentication: ["user:pass"]' "$config"
 contains '  listen: 127.0.0.1:1053' "$config"
 for key in listeners allow-lan tun log-level external-controller; do
     [ "$(grep -c "^$key:" "$config")" -eq 1 ] || fail "duplicate key $key"
@@ -206,8 +208,15 @@ done
 ! grep -q 'shellcrash-ebpf' "$core_config" || fail 'subscription modified'
 ! grep -q 'shellcrash-ebpf' "$CRASHDIR/yamls/user.yaml" || fail 'user config modified'
 
+# Local-only explicitly keeps the main proxy listener private.
+firewall_area=2
+generate_set_and_hosts_yaml
+contains 'allow-lan: false' "$TMPDIR/set.yaml"
+contains 'bind-address: 127.0.0.1' "$TMPDIR/set.yaml"
+firewall_area=3
+
 # Conflicting/ambiguous listeners and WAN-exposing overrides must fail before test.
-for line in 'tun: {enable: true}' 'allow-lan: true' 'bind-address: "*"' 'redir-port: 7892' 'external-controller: :9090' '"external-controller": 0.0.0.0:9090' 'external-controller-tls: :9443' 'log-level: error' 'dns: {listen: ":53"}' 'listeners: [{name: hidden, type: tun}]'; do
+for line in 'tun: {enable: true}' 'allow-lan: false' 'bind-address: 127.0.0.1' 'redir-port: 7892' 'external-controller: :9090' '"external-controller": 0.0.0.0:9090' 'external-controller-tls: :9443' 'log-level: error' 'dns: {listen: ":53"}' 'listeners: [{name: hidden, type: tun}]'; do
     printf '%s\n' "$line" >"$CRASHDIR/yamls/user.yaml"
     assert_rejected ebpf_prepare_yaml
 done

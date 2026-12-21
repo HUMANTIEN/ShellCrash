@@ -107,13 +107,20 @@ generate_set_and_hosts_yaml() {
     if [ "$redir_mod" = Ebpf ]; then
         set_redir_port=0
         set_tproxy_port=0
-        set_lan=false
-        set_bind='bind-address: 127.0.0.1'
+        if [ "$firewall_area" = 2 ]; then
+            set_lan=false
+            set_bind='bind-address: 127.0.0.1'
+        else
+            # Bind the mixed TCP/UDP listener for downstream clients. The
+            # input firewall installed before core startup limits it to the
+            # declared LAN/container interfaces and source CIDRs.
+            set_lan=true
+            set_bind="bind-address: '*'"
+        fi
         set_controller="127.0.0.1:$db_port"
         if [ -n "${ebpf_controller_host:-}" ]; then
-            # Keep proxy listeners loopback-only. The controller endpoint is
-            # opened independently below; setting bind-address here would also
-            # expose the mixed proxy port to the whole LAN.
+            # Controller access remains separately restricted by its own
+            # interface/source firewall, independent of mixed proxy access.
             set_controller="$ebpf_controller_host:$db_port"
             set_secret="'$(printf '%s' "$secret" | sed "s/'/''/g")'"
         fi

@@ -20,6 +20,11 @@ if [ -f "$TMPDIR"/ebpf-started ]; then
         ebpf_controller_firewall_cleanup || exit 1
         rm -f "$TMPDIR/ebpf-controller-firewall"
     fi
+    if [ -f "$TMPDIR/ebpf-proxy-firewall" ]; then
+        . "$CRASHDIR/libs/ebpf_proxy.sh" || exit 1
+        ebpf_proxy_firewall_cleanup || exit 1
+        rm -f "$TMPDIR/ebpf-proxy-firewall"
+    fi
     rm -f "$TMPDIR/ebpf-controller" "$TMPDIR/ebpf-controller.secret"
     exit 0
 fi

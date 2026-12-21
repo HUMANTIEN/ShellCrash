@@ -141,7 +141,9 @@ ebpf_validate_cidrs() {
 # YAML. Complex listener/override forms are rejected rather than guessed at.
 # The existing ShellCrash heading merger only understands block sections.
 ebpf_extract_yaml() {
-    awk -v override="$2" -v narrow_dns="${3:-0}" -v listeners="$TMPDIR/listeners.yaml" -v mix="$mix_port" -v db="$db_port" -v lan_controller="${ebpf_controller_host:-}" '
+    override_lan=0
+    [ "${firewall_area:-2}" != 2 ] && override_lan=1
+    awk -v override="$2" -v override_lan="$override_lan" -v narrow_dns="${3:-0}" -v listeners="$TMPDIR/listeners.yaml" -v mix="$mix_port" -v db="$db_port" -v lan_controller="${ebpf_controller_host:-}" '
         function fail(msg) { print "eBPF: " FILENAME ":" FNR ": " msg > "/dev/stderr"; bad=1; exit 1 }
         function trim(s) { sub(/^[ \t]+/,"",s); sub(/[ \t]+$/,"",s); return s }
         function scalar(s, q) {
@@ -187,8 +189,8 @@ ebpf_extract_yaml() {
             tun_enable=0; dns_listen=0; childkey=""
         }
         function safe_scalar(k,v) {
-            if(k=="allow-lan") return v=="false"
-            if(k=="bind-address") return v=="127.0.0.1"
+            if(k=="allow-lan") return v==(override_lan ? "true" : "false")
+            if(k=="bind-address") return v==(override_lan ? "*" : "127.0.0.1")
             if(k=="mixed-port") return v==mix
             if(k=="external-controller") return v=="127.0.0.1:" db
             if(k=="log-level") return v=="info" || (lan_controller=="" && v=="debug")

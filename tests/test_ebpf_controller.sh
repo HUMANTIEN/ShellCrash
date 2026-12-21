@@ -8,6 +8,7 @@ CRASHDIR=$work/install
 TMPDIR=$work/run
 BINDIR=$work/run
 redir_mod=Ebpf
+firewall_area=2
 db_port=9090
 secret='test_secret_0123456789'
 ebpf_controller_host=192.168.50.1

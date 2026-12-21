@@ -185,6 +185,17 @@ if [ "$redir_mod" = Ebpf ]; then
             exit 1
         fi
     fi
+    . "$CRASHDIR/libs/ebpf_proxy.sh" || exit 1
+    if [ "$firewall_area" != 2 ]; then
+        touch "$TMPDIR/ebpf-proxy-firewall" || exit 1
+        if ! ebpf_proxy_firewall_allow; then
+            logger 'eBPF: 无法限制混合代理端口的 LAN 访问范围。请检查防火墙、下游接口和来源 CIDR。' 31
+            exit 1
+        fi
+    else
+        ebpf_proxy_firewall_cleanup || exit 1
+        rm -f "$TMPDIR/ebpf-proxy-firewall"
+    fi
 fi
 #检查下载cnip绕过相关文件
 [ "$redir_mod" != Ebpf ] && [ "$cn_ip_route" = "ON" ] && [ "$dns_mod" != "fake-ip" ] && {

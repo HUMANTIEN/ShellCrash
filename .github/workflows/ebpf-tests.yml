@@ -52,5 +52,6 @@ jobs:
           sh tests/test_ebpf_linux_dependencies.sh
           sh tests/test_ebpf_runtime.sh
           sh tests/test_ebpf_controller.sh
+          sh tests/test_ebpf_proxy.sh
           sh tests/test_ebpf_openrc.sh
           sh tests/clash_geodata.sh
