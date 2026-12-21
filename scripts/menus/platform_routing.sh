@@ -202,6 +202,9 @@ set_platform_routing() {
         for id in $(platform_ids); do
             number=$((number + 1))
             target=$(platform_effective_target "$id" | LC_ALL=C tr -d '[:cntrl:]')
+            if platform_optimize_enabled && [ -z "$(platform_target "$id")" ]; then
+                target=$CORECFG_PLATFORM_AUTO_GROUP
+            fi
             printf ' %s) %s: %s\n' "$number" "$(platform_menu_label "$id")" "${target:-$CORECFG_PLATFORM_UNSET}"
         done
         tui_choice l "$SET_MENU_LEIGOD"

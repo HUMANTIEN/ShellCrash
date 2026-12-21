@@ -1,5 +1,6 @@
 #!/bin/sh
 set -e
+export LC_ALL=C
 scripts=$(CDPATH= cd -- "$(dirname "$0")/../scripts" && pwd)
 CRASHDIR=$(mktemp -d)
 trap 'rm -rf "$CRASHDIR"' EXIT HUP INT TERM
@@ -11,6 +12,7 @@ redir_mod=Tun
 disoverride=0
 unset platform_optimize platform_fallback_group platform_default_group platform_steam_web platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store
 . "$scripts/libs/platform_routing.sh"
+cp "$scripts/libs/platform_group_merge.sh" "$scripts/libs/platform_rule_match.sh" "$CRASHDIR/libs/"
 
 cat >"$CRASHDIR/groups" <<'EOF'
   - name: Plain Group # a comment
@@ -341,7 +343,7 @@ b
 o
 0
 EOF
-grep -Fq 'Steam web, store and community: SC-PLATFORM' "$CRASHDIR/menu"
+grep -Fq 'Steam web, store and community: Reuse matching platform group (otherwise SC-PLATFORM)' "$CRASHDIR/menu"
 grep -Fq 'Steam content downloads: DIRECT' "$CRASHDIR/menu"
 [ "$platform_optimize" = ON ]
 [ "$platform_fallback_group" = "$(sed -n '2p' "$CRASHDIR/expected-groups")" ]
@@ -418,6 +420,50 @@ EOF
     grep -qxF " - 'RULE-SET,shellcrash-platform-steam_web,Manual platform'" "$generated"
     grep -qxF ' - MATCH,Subscription' "$generated"
     if grep -Eq 'RULE-SET,shellcrash-platform-[a-z_]+,SC-PLATFORM' "$generated"; then exit 1; fi
+)
+
+# Reuse the subscription's same platform rules, even if Steam also has
+# a domestic split and an explicitly assigned game rule.
+(
+    reset_parts
+    unset platform_steam_web platform_steam_downloads platform_epic_store platform_ea_store platform_ubisoft_store platform_battlenet_store platform_fallback_group
+    cat >"$TMPDIR/proxy-groups.yaml" <<'EOF'
+  - {name: 🎮 国内游戏, type: select, proxies: [DIRECT]}
+  - name: 🎮 Steam
+    type: select
+    proxies:
+      - DIRECT
+      - Plain Group
+  - {name: 🎮 Epic, type: select, proxies: [DIRECT, Plain Group]}
+  - {name: 🎮 EA, type: select, proxies: [DIRECT, Plain Group]}
+  - {name: 🎮 Ubisoft, type: select, proxies: [DIRECT, Plain Group]}
+  - {name: Plain Group, type: select, proxies: [DIRECT]}
+EOF
+    cat >"$TMPDIR/rules.yaml" <<'EOF'
+  - RULE-SET,steamCN,🎮 国内游戏
+  - RULE-SET,steam,🎮 Steam
+  - DOMAIN-KEYWORD,playbattlegrounds,🎮 Steam
+  - RULE-SET,Epic,🎮 Epic
+  - RULE-SET,EA,🎮 EA
+  - RULE-SET,Ubisoft,🎮 Ubisoft
+  - MATCH,Plain Group
+EOF
+    cp "$TMPDIR/rules.yaml" "$CRASHDIR/subscription-rules"
+    cp "$TMPDIR/proxy-groups.yaml" "$CRASHDIR/subscription-groups"
+    if platform_fallback_group='🎮 Steam' platform_prepare_yaml 2>"$CRASHDIR/error"; then exit 1; fi
+    grep -Fq 'cannot also contain its own SC-PLATFORM' "$CRASHDIR/error"
+    cmp "$CRASHDIR/subscription-groups" "$TMPDIR/proxy-groups.yaml"
+    platform_prepare_yaml
+    grep -Fq '  - {name: 🎮 国内游戏, type: select, proxies: [DIRECT]}' "$TMPDIR/proxy-groups.yaml"
+    grep -Fq '  - {name: Plain Group, type: select, proxies: [DIRECT]}' "$TMPDIR/proxy-groups.yaml"
+    for group in Epic EA Ubisoft; do
+        grep -Fq "  - {name: 🎮 $group, type: select, proxies: [SC-PLATFORM, DIRECT, Plain Group]}" "$TMPDIR/proxy-groups.yaml"
+    done
+    awk '/name: 🎮 Steam/{on=1; next} on && /proxies:/{getline; found=($0 == "      - SC-PLATFORM"); exit} END { exit !found }' "$TMPDIR/proxy-groups.yaml"
+    grep -Fxq "  - 'RULE-SET,shellcrash-platform-battlenet_store,SC-PLATFORM'" "$TMPDIR/rules.yaml"
+    if grep -Eq 'RULE-SET,shellcrash-platform-(steam|epic|ea|ubisoft)' "$TMPDIR/rules.yaml"; then exit 1; fi
+    grep -v 'RULE-SET,shellcrash-platform-battlenet_store,' "$TMPDIR/rules.yaml" >"$CRASHDIR/retained-rules"
+    cmp "$CRASHDIR/subscription-rules" "$CRASHDIR/retained-rules"
 )
 
 # The runtime choice calls the controller for this selector only and preserves

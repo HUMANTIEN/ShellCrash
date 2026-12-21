@@ -282,12 +282,37 @@ platform_prepare_yaml() (
         fi
         proxy_indent=$(platform_sequence_indent "$proxies") || return 1
         group_indent=$(platform_sequence_indent "$proxy_groups") || return 1
+        # Reuse dedicated subscription selectors instead of shadowing their
+        # rules. Explicit per-platform overrides still use generated rules.
+        . "$CRASHDIR/libs/platform_group_merge.sh" || return 1
+        . "$CRASHDIR/libs/platform_rule_match.sh" || return 1
+        platform_select_group_names "$proxy_groups" >"$stage/select-groups" || return 1
+        platform_existing_groups "$rules" "$stage/select-groups" >"$stage/mappings" || return 1
+        : >"$stage/matched"
+        for id in $(platform_ids); do
+            explicit=$(platform_target "$id"; printf .)
+            explicit=${explicit%.}
+            [ -z "$explicit" ] || continue
+            group=$(LC_ALL=C awk -F '\t' -v id="$id" '$1 == id {print $2; exit}' "$stage/mappings") || return 1
+            [ -n "$group" ] || continue
+            if [ "$group" = "${platform_fallback_group:-}" ]; then
+                platform_routing_error "backup group $group cannot also contain its own SC-PLATFORM selector; choose another backup."
+                return 1
+            fi
+            printf '%s\t%s\n' "$id" "$group" >>"$stage/matched" || return 1
+        done
+        cut -f2 "$stage/matched" | LC_ALL=C awk '!seen[$0]++' >"$stage/groups-to-merge" || return 1
+        if [ -s "$stage/groups-to-merge" ]; then
+            platform_prepend_select_groups "$stage/groups-to-merge" "$proxy_groups" >"$stage/existing-groups.yaml" || return 1
+        else
+            cp "$proxy_groups" "$stage/existing-groups.yaml" || return 1
+        fi
         {
             awk '{ print }' "$proxies" &&
                 printf "%s- {name: SC-PLATFORM-OPTIMIZED, type: platform-direct, doh: ['https://doh.pub/dns-query', 'https://doh.360.cn/dns-query']}\n" "$proxy_indent"
         } >"$stage/merged/proxies.yaml" || return 1
         {
-            awk '{ print }' "$proxy_groups" &&
+            awk '{ print }' "$stage/existing-groups.yaml" &&
                 printf '%s- {name: SC-PLATFORM, type: select, proxies: [SC-PLATFORM-OPTIMIZED, DIRECT' "$group_indent" &&
                 { [ -z "$fallback" ] || printf ", '%s'" "$fallback"; } &&
                 printf ']}\n'
@@ -297,6 +322,9 @@ platform_prepare_yaml() (
 
     for id in $(platform_ids); do
         key="platform_$id"
+        if platform_optimize_enabled && LC_ALL=C awk -F '\t' -v id="$id" '$1 == id {found=1} END {exit !found}' "$stage/matched"; then
+            continue
+        fi
         # Command substitution removes trailing newlines; preserve the exact
         # persisted value so a malformed multiline name cannot pass validation.
         target=$(platform_effective_target "$id"; printf .)

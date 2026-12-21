@@ -42,6 +42,8 @@ jobs:
           sh tests/test_ebpf_lan.sh
           sh tests/test_ebpf_dns_menu.sh
           sh tests/test_platform_routing.sh
+          sh tests/test_platform_rule_match.sh
+          sh tests/test_platform_group_merge.sh
           sh tests/test_leigod.sh
           sh tests/test_leigod_menu.sh
           sh tests/test_ebpf_openwrt.sh
