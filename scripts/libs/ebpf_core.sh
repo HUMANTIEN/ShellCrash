@@ -1,4 +1,4 @@
-EBPF_CORE_RELEASE=ebpf-core-09ddb78c0c77
+EBPF_CORE_RELEASE=ebpf-core-43ee0271a4aa
 
 # Recognize an exact tag from mihomo -v or the Go build settings.
 ebpf_core_has_tag() {
@@ -19,16 +19,21 @@ ebpf_core_has_tag() {
     '
 }
 
-ebpf_core_supported() (
+ebpf_core_supported() {
+    ebpf_core_read_version "$@" >/dev/null
+}
+
+ebpf_core_read_version() (
     version=$("$1" -v 2>/dev/null) || return 1
     printf '%s\n' "$version" | grep -qE '^Mihomo Meta [^[:space:]]+ (linux|android) ' || return 1
     if [ -n "${2:-}" ]; then
         printf '%s\n' "$version" | LC_ALL=C awk -v arch="$2" '$1 == "Mihomo" && $2 == "Meta" && $4 == "linux" && $5 == arch { found = 1 } END { exit !found }' || return 1
     fi
-    printf '%s\n' "$version" | ebpf_core_has_tag version && return 0
-
     # Upstream can omit with_ebpf from -v even when it is compiled in.
-    ebpf_core_build_tag "$1"
+    if ! printf '%s\n' "$version" | ebpf_core_has_tag version; then
+        ebpf_core_build_tag "$1" || return 1
+    fi
+    printf '%s\n' "$version" | LC_ALL=C awk '$1 == "Mihomo" && $2 == "Meta" && $4 ~ /^(linux|android)$/ { print $3; exit }'
 )
 
 ebpf_core_build_tag() (
@@ -109,8 +114,8 @@ ebpf_core_needs_download() {
 # These are the official compressed asset digests for EBPF_CORE_RELEASE.
 ebpf_core_mirror_digest() {
     case "$EBPF_CORE_RELEASE:$1" in
-        ebpf-core-09ddb78c0c77:amd64) printf '%s\n' 5bea5260798a4e69df843eb26cf45a4454943b70a69b26a76b519ddf1c63e64c ;;
-        ebpf-core-09ddb78c0c77:arm64) printf '%s\n' 4b4c20371dd5655966ac75ef8f26b4ec716e29495274e32cc5a3e51c6285fbd2 ;;
+        ebpf-core-43ee0271a4aa:amd64) printf '%s\n' 5a9e5e9628f86f6d2194b2a077c3bfeaeab3eae756dcb90f8540afd101ba30f0 ;;
+        ebpf-core-43ee0271a4aa:arm64) printf '%s\n' 0258ea05407e8b7e6e948f3696261a6b14d80baccdeb2452712de4f9e97edde9 ;;
         *) return 1 ;;
     esac
 }
@@ -267,25 +272,24 @@ ebpf_core_prepare() (
     fi
     [ "${1:-}" = --defer-validation ] && return 0
 
-    # A manually provided file can be non-executable until startup copies it.
-    # Probe a private copy in that case without changing the original's mode.
-    if [ ! -x "$core" ]; then
-        if ! stage=$(mktemp -d "$CRASHDIR/.ebpf-check.XXXXXX"); then
-            logger "无法在 $CRASHDIR 暂存待检查的 eBPF 内核！" 31
-            return 1
-        fi
-        trap 'rm -rf "$stage"' 0
-        if ! cp "$core" "$stage/CrashCore" || ! chmod 755 "$stage/CrashCore"; then
-            logger '无法复制待检查的 eBPF 内核！' 31
-            return 1
-        fi
-        core="$stage/CrashCore"
-    fi
-    if ! ebpf_core_supported "$core"; then
+    if ! ebpf_core_installed_version >/dev/null; then
         logger 'eBPF 专用内核无法运行或无法确认 with_ebpf 构建标签；请检查设备架构、内核版本及 strings 命令！' 31
         return 1
     fi
-    return 0
+)
+
+ebpf_core_installed_version() (
+    core="$CRASHDIR/CrashCore.ebpf"
+    [ -f "$core" ] && [ -s "$core" ] || return 1
+    # A manually provided file can be non-executable until startup copies it.
+    # Probe a private copy in that case without changing the original's mode.
+    if [ ! -x "$core" ]; then
+        stage=$(mktemp -d "$CRASHDIR/.ebpf-check.XXXXXX") || return 1
+        trap 'rm -rf "$stage"' 0
+        cp "$core" "$stage/CrashCore" && chmod 755 "$stage/CrashCore" || return 1
+        core="$stage/CrashCore"
+    fi
+    ebpf_core_read_version "$core"
 )
 
 ebpf_core_install() (

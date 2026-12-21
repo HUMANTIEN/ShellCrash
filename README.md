@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
-  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-09ddb78c0c77"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-43ee0271a4aa"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -123,7 +123,9 @@ The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and b
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 
-**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-09ddb78c0c77) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
+**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-43ee0271a4aa) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
+
+In **Update/Uninstall → Core (2) → Mihomo eBPF (8)**, press `1` to check the installed core against this script's pinned release without downloading anything, or `2` to install or update it. In eBPF mode, **Update current core (7)** also updates the dedicated core. The update preserves manually installed or modified cores and takes effect at the next restart.
 
 For other systems or architectures, or for offline installation, place a compatible `CrashCore.ebpf` in that directory yourself. Linux amd64/arm64 builds are also available as artifacts from **Build eBPF core** in Actions (verify `CrashCore.ebpf.sha256`), or build [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) with `with_gvisor,with_ebpf` and retain Go build metadata. Automatic downloads need `curl`, CA certificates, `gzip`, `sha256sum`, and `strings` or Go to check the build tag.
 
@@ -152,7 +154,7 @@ When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or ip
     *) echo 'No prebuilt core for this architecture' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-09ddb78c0c77'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-43ee0271a4aa'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"

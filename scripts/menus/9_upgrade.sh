@@ -17,12 +17,22 @@ error_down() {
 
 # 更新/卸载功能菜单
 upgrade() {
+    local displayed_core_version displayed_core_target displayed_core_name
+    . "$CRASHDIR/libs/ebpf_core.sh" || return 1
     while true; do
         if [ -z "$version_new" ] && [ "${checkupdate:-}" != false ]; then
             checkupdate
         fi
         [ -z "$core_v" ] && core_v=$crashcore
-        core_v_new=$(eval echo \$"$crashcore"_v)
+        displayed_core_name=$UPG_MENU_CORE_NAME
+        displayed_core_version=$core_v
+        if [ "$redir_mod" = Ebpf ]; then
+            displayed_core_name='Mihomo eBPF'
+            displayed_core_version=$(ebpf_core_menu_version)
+            displayed_core_target=${EBPF_CORE_RELEASE#ebpf-core-}
+        else
+            displayed_core_target=$(eval echo \$"$crashcore"_v)
+        fi
         top_box "\033[30;47m$UPG_TITLE\033[0m" \
             "" \
             "$UPG_CUR_DIR_SPACE(\033[32m$CRASHDIR\033[0m)：\033[36m$(dir_avail "$CRASHDIR" -h)\033[0m"
@@ -31,7 +41,7 @@ upgrade() {
         }
         separator_line "="
         btm_box "1) $UPG_MENU_SCRIPT\033[36m$UPG_MENU_SCRIPT_NAME\t\033[33m$versionsh_l\033[0m > \033[32m$version_new \033[36m$release_type\033[0m" \
-            "2) $UPG_MENU_CORE\033[33m$UPG_MENU_CORE_NAME\t\033[33m$core_v\033[0m > \033[32m$core_v_new\033[0m" \
+            "2) $UPG_MENU_CORE\033[33m$displayed_core_name\t\033[33m$displayed_core_version\033[0m > \033[32m$displayed_core_target\033[0m" \
             "3) $UPG_MENU_GEO\033[32m$UPG_MENU_GEO_NAME\033[0m" \
             "4) $UPG_MENU_DB\033[35m$UPG_MENU_DB_NAME\033[0m" \
             "5) $UPG_MENU_CRT\033[33m$UPG_MENU_CRT_NAME\033[0m" \
@@ -505,18 +515,70 @@ setziptype() {
     setconfig zip_type "$zip_type"
 }
 
-# Download the dedicated core now; choosing how to route traffic is separate.
+ebpf_core_menu_version() {
+    if ebpf_core_missing; then
+        printf '%s\n' "$UPG_EBPF_NOT_INSTALLED"
+    else
+        ebpf_core_installed_version || printf '%s\n' "$UPG_EBPF_INVALID"
+    fi
+}
+
+# The download target is pinned to this ShellCrash version, not GitHub latest.
+check_ebpf_core() {
+    local ebpf_version ebpf_status ebpf_release
+    ebpf_release=HUMANTIEN-Alpha-${EBPF_CORE_RELEASE#ebpf-core-}
+    ebpf_version=$(ebpf_core_menu_version)
+    if ebpf_core_missing; then
+        ebpf_status=$UPG_EBPF_CAN_INSTALL
+        ebpf_core_arch >/dev/null || ebpf_status=$UPG_EBPF_MANUAL_ARCH
+    elif ebpf_core_upgrade_digest >/dev/null; then
+        ebpf_status=$UPG_EBPF_AVAILABLE
+        ebpf_core_arch >/dev/null || ebpf_status=$UPG_EBPF_MANUAL_ARCH
+    elif [ "$ebpf_version" = "$ebpf_release" ]; then
+        ebpf_status=$UPG_EBPF_CURRENT
+    else
+        ebpf_status=$UPG_EBPF_MANUAL
+    fi
+    comp_box "Mihomo eBPF" "$UPG_EBPF_INSTALLED$ebpf_version" "$UPG_EBPF_RELEASE$ebpf_release" "$ebpf_status"
+}
+
+set_ebpf_core() {
+    local ebpf_choice
+    while :; do
+        check_ebpf_core
+        btm_box "$UPG_EBPF_CHECK" "$UPG_EBPF_UPDATE" "0) $COMMON_BACK"
+        read -r -p "$COMMON_INPUT> " ebpf_choice || return 0
+        case "$ebpf_choice" in
+            ''|0) return 0 ;;
+            1) continue ;;
+            2) get_ebpf_core || : ;;
+            *) errornum ;;
+        esac
+    done
+}
+
+# Cache the dedicated core; choosing routing mode and restarting are separate.
 get_ebpf_core() {
+    if ! ebpf_core_arch >/dev/null || ! ebpf_core_needs_download; then
+        check_ebpf_core
+        return 0
+    fi
     if (
         . "$CRASHDIR/libs/logger.sh" &&
         . "$CRASHDIR/libs/ebpf_dependencies.sh" &&
         ebpf_dependencies_prepare '' core &&
         ebpf_core_prepare
     ); then
-        msg_alert "\033[32m$UPG_EBPF_READY\033[0m" "$UPG_EBPF_ENABLE_HINT"
+        if [ "$redir_mod" = Ebpf ]; then
+            msg_alert "\033[32m$UPG_EBPF_READY\033[0m" "$UPG_EBPF_RESTART_HINT"
+        else
+            msg_alert "\033[32m$UPG_EBPF_READY\033[0m" "$UPG_EBPF_ENABLE_HINT"
+        fi
     else
         msg_alert "\033[31m$UPG_CORE_DOWNLOAD_FAIL_TEXT\033[0m" "$UPG_EBPF_RETRY_HINT" "$CRASHDIR/CrashCore.ebpf"
+        return 1
     fi
+    return 0
 }
 
 # 内核选择菜单
@@ -534,7 +596,7 @@ setcore() {
         active_core=$crashcore active_version=$core_v
         if [ "$redir_mod" = Ebpf ]; then
             active_core='Mihomo eBPF'
-            active_version=''
+            active_version=$(ebpf_core_read_version "$TMPDIR/CrashCore") || active_version=''
         fi
         comp_box "$UPG_CORE_MENU_CURRENT\033[42;30m$active_core\033[0m${active_version:+ $active_version}" \
             "$UPG_CORE_MENU_SYS\033[32m$cpucore\033[0m" \
@@ -545,10 +607,9 @@ setcore() {
         content_line "${UPG_CORE_V1_PREFIX}${meta_v}${UPG_CORE_V1_SUFFIX}"
         sub_content_line "$UPG_CORE_V1_DOC"
 
-        ebpf_status=$UPG_EBPF_NOT_INSTALLED
-        [ ! -s "$CRASHDIR/CrashCore.ebpf" ] || ebpf_status=$UPG_EBPF_INSTALLED
+        ebpf_status=$(ebpf_core_menu_version)
         tui_choice 8 "Mihomo eBPF  ·  $ebpf_status"
-        sub_content_line "$UPG_EBPF_RELEASE ${EBPF_CORE_RELEASE#ebpf-core-}"
+        sub_content_line "$UPG_EBPF_RELEASE${EBPF_CORE_RELEASE#ebpf-core-}"
 
         content_line "${UPG_CORE_V2_PREFIX}${singboxr_v}${UPG_CORE_V2_SUFFIX}"
         sub_content_line "$UPG_CORE_V2_DOC"
@@ -567,7 +628,7 @@ setcore() {
             "$UPG_CORE_MENU_9" \
             "" \
             "0) $COMMON_BACK"
-        read -r -p "$COMMON_INPUT> " num
+        read -r -p "$COMMON_INPUT> " num || return 0
         case "$num" in
         "" | 0)
             break
@@ -607,14 +668,14 @@ setcore() {
             ;;
         7)
             if [ "$redir_mod" = Ebpf ]; then
-                get_ebpf_core
+                get_ebpf_core || :
             else
                 getcore
                 break
             fi
             ;;
         8)
-            get_ebpf_core
+            set_ebpf_core
             ;;
         9)
             setcpucore
