@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  MIHOMO_REVISION: 9eacaddf64666712e750832203fe12ab7a59a8db
+  MIHOMO_REVISION: ab67965123304f114e85ae31be8e94a0315451e2
 
 jobs:
   build:
@@ -51,6 +51,7 @@ jobs:
         run: |
           go list -mod=readonly -m github.com/CHIZI-0618/sing-ebpf
           go test -mod=readonly -count=1 ./adapter/outbound ./config -run '^TestPlatformDirect'
+          go test -mod=readonly -count=1 ./common/net/packet ./common/net/deadline
           go test -mod=readonly -count=1 -tags with_gvisor,with_ebpf ./listener/sing_ebpf
           go test -mod=readonly -count=1 -tags with_gvisor,with_ebpf ./listener ./dns \
             -run '^(TestEBPFDNSAnswerPolicyYAML|TestDNSAnswerPolicy)'
