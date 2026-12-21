@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  MIHOMO_REVISION: 66888b8f8379828301316650937fe7f24f823a43
+  MIHOMO_REVISION: 09ddb78c0c771b51ae81a14be7a4a834df1d12ae
 
 jobs:
   build:
