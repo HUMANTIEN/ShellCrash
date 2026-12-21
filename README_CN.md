@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
-  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-43ee0271a4aa"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-9eacaddf6466"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 | 功能 | 新增能力 |
 | --- | --- |
 | Mihomo eBPF | 基于 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 与 [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf)；支持本机、旁路由、LAN、容器和混合透明代理。 |
-| 上游升级 | sing-ebpf `3f431f8a79d6`（beta.6 后 7 个提交），吸收后端、资源归属和策略重构；保留 TC UDP 兼容回退和 ARP 修复。 |
+| 上游升级 | sing-ebpf `fa247775343b`（beta.6 后 11 个提交）：及时回收 TC 回程记录、修复 socket_assign UDP 首包竞争、进程崩溃后恢复共享资源。Mihomo 按回收宽限期调度清理，不会在共享接口上运行全局孤儿路由清理。上游 UDP 批处理包装依赖不兼容的 sagernet/sing 报文类型，Mihomo 未使用也不宣称其速度提升。 |
 | 网络识别 | 自动探测 LAN 接口和真实直连 CIDR，识别单臂旁路由候选；兼容手工指定容器网桥和网段。 |
 | DNS | 保留订阅 DNS、独立控制本机/下游劫持、按源 CIDR 选择 Real-IP/Fake-IP、按策略抑制 AAAA 或返回 Fake-IPv6。 |
 | 面板 | 在原端口设置中配置 LAN API，复用原密码，按指定接口和 IPv4 源网段放行；不同时开放代理和 DNS 监听端口。 |
@@ -114,7 +114,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 
 ### eBPF 透明代理（可选）
 
-本版本的专用内核固定 [sing-ebpf `3f431f8a79d6`](https://github.com/CHIZI-0618/sing-ebpf/tree/3f431f8a79d6fb3f76e81619e735228a076efafd) 上游后端，保留 DNS 策略、IPv6 保护与邻居修复。新增的残留 TC 过滤器清理 API 不会在共用接口上自动扫除其他实例的规则。已有自动管理的旧核心会在下次启动时升级，手动安装的核心不会被覆盖。
+本版本的专用内核固定 [sing-ebpf `fa247775343b`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382)，保留 DNS 策略、IPv6 保护与邻居修复。共享 TC 回程记录按宽限期及时回收；不会在共用接口上运行全局孤儿路由清理。已有自动管理的旧核心会在下次启动时升级，手动安装的核心不会被覆盖。上游 UDP 批处理包装与 Mihomo 所用报文接口不兼容，当前没有宣称获得这项速度提升。
 
 新增 `Ebpf` 路由模式，原有 Redir、Mix、TProxy、Tun、纯代理及主旁路模式保持不变。
 
@@ -123,7 +123,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 3. 本机默认使用 TC（仅默认出口的本机流量，不接管转发包）；可改用 cgroup v2。混合模式选择 cgroup 时必须指定不包含桥接容器的非根 cgroup 路径，避免容器 socket 在到达桥接接口前被重定向。
 4. 保存并重启 ShellCrash。启动状态会检查实际 eBPF 入站就绪日志，失败不会回退到另一种透明代理。诊断文件为运行目录下的 `ebpf-start.log`；配置检测失败可查看 `error.yaml`。
 
-**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-43ee0271a4aa)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
+**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-9eacaddf6466)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
 
 进入 **更新／卸载 → 内核（2）→ Mihomo eBPF（8）**，按 `1` 比对已安装核心与当前脚本固定的发布版本，不下载文件；按 `2` 安装或更新。在 eBPF 模式下，**更新当前内核（7）** 也会更新专用核心。手动安装或修改过的核心不会被覆盖；更新在下次重启服务后生效。
 
@@ -154,7 +154,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
     *) echo '没有对应的预编译核心' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-43ee0271a4aa'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-9eacaddf6466'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"

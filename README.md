@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
-  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-43ee0271a4aa"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
+  <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-9eacaddf6466"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%203f431f8-4263eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@ The original Mihomo, sing-box, Redir, TProxy, Tun and Mix support is retained.
 | Feature | Addition |
 | --- | --- |
 | Mihomo eBPF | Local, side-router, LAN, container and hybrid transparent proxying with [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) and [CHIZI-0618/sing-ebpf](https://github.com/CHIZI-0618/sing-ebpf). |
-| Upstream upgrade | sing-ebpf `3f431f8a79d6` (seven commits after beta.6), backend, ownership and policy refactoring; retains TC UDP lookup fallback and ARP repair. |
+| Upstream upgrade | sing-ebpf `fa247775343b` (eleven commits after beta.6): prompt TC return-route reclamation, socket-assignment UDP first-packet race fix, crash-safe resource restoration. Mihomo schedules released-route cleanup and does not run global orphan-route cleanup on shared interfaces. Upstream's UDP batching wrapper uses incompatible sagernet/sing packet types, so Mihomo does not use it or claim its speedup. |
 | LAN detection | Discover downstream interfaces and actual connected CIDRs; identify possible one-arm routers; manually specify container bridges when needed. |
 | DNS | Preserve subscription DNS, independently select local/downstream hijacking, choose Real-IP/Fake-IP per source CIDR, and suppress AAAA or synthesize protected IPv6 answers. |
 | Dashboard | Reuse the panel secret and restrict LAN API access to configured interfaces and IPv4 source networks. The mixed proxy and DNS listeners remain loopback-only. |
@@ -114,7 +114,7 @@ Import a valid Mihomo configuration or subscription before enabling eBPF below. 
 
 ### Optional eBPF transparent proxy
 
-The dedicated core pins [sing-ebpf `3f431f8a79d6`](https://github.com/CHIZI-0618/sing-ebpf/tree/3f431f8a79d6fb3f76e81619e735228a076efafd). DNS policies, IPv6 protection and neighbor repair are retained. The new stale TC filter cleanup API is not invoked automatically on shared interfaces. Managed older cores upgrade on next startup; manually supplied cores are preserved.
+The dedicated core pins [sing-ebpf `fa247775343b`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382). DNS policies, IPv6 protection and neighbor repair are retained. The new shared-route reclaim API is not invoked globally on shared interfaces. Managed older cores upgrade on next startup; manually supplied cores are preserved.
 
 The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and bypass modes are unchanged.
 
@@ -123,7 +123,7 @@ The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and b
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 
-**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-43ee0271a4aa) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
+**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-9eacaddf6466) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
 
 In **Update/Uninstall → Core (2) → Mihomo eBPF (8)**, press `1` to check the installed core against this script's pinned release without downloading anything, or `2` to install or update it. In eBPF mode, **Update current core (7)** also updates the dedicated core. The update preserves manually installed or modified cores and takes effect at the next restart.
 
@@ -154,7 +154,7 @@ When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or ip
     *) echo 'No prebuilt core for this architecture' >&2; exit 1 ;;
   esac
   asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-43ee0271a4aa'
+  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-9eacaddf6466'
   curl -fL -O "$base/$asset"
   curl -fL -O "$base/$asset.sha256"
   sha256sum -c "$asset.sha256"
