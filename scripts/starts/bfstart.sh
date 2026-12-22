@@ -120,7 +120,7 @@ if [ "$redir_mod" = Ebpf ]; then
     fi
     [ "$ebpf_lan_kind" != one-arm ] || logger "eBPF: 单臂旁路由候选 $ebpf_interfaces，仅为检测结果，不会修改客户端网关。" 33
     ebpf_validate_config && ebpf_dependencies_prepare && ebpf_preflight || exit 1
-    rm -f "$TMPDIR"/ebpf.status "$TMPDIR"/ebpf-start.log
+    rm -f "$TMPDIR"/ebpf.status
 fi
 # The selected mode is known now; do not install modules for unused modes.
 if [ "$redir_mod" != Ebpf ] && [ -f /etc/openwrt_release ]; then

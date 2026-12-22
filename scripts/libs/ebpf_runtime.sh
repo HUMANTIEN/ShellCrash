@@ -35,28 +35,72 @@ ebpf_preflight() {
     return 0
 }
 
-# Keep a bounded startup log; drain later output until the core exits.
+# Keep the initial attach result and the last 100 diagnostic/Go stack lines.
+# Generation-specific paths let a draining old logger finish after a respawn.
 ebpf_capture_startup() {
-    awk -v pid="$1" -v tailnet="${ebpf_tailscale_clients:-}" -v logfile="$TMPDIR/ebpf-start.log" -v status="$TMPDIR/ebpf.status" '
+    LC_ALL=C awk -v pid="$1" -v tailnet="${ebpf_tailscale_clients:-}" \
+        -v logfile="${2:-$TMPDIR/ebpf-start.log}" \
+        -v runtime="${3:-$TMPDIR/ebpf-runtime.log}" \
+        -v status="${4:-$TMPDIR/ebpf.status}" '
         function result(state) {
             print state, pid > status
             close(status)
             done=1
         }
-        !done {
-            if (NR <= 100) { print > logfile; fflush(logfile) }
-            if (index($0, "Listener shellcrash-ebpf listen err:") ||
-                (tailnet != "" && index($0, "Listener shellcrash-tailscale listen err:"))) {
-                if (NR > 100) { print > logfile; fflush(logfile) }
-                result("failed")
-            } else {
-                if (index($0, "EBPF[shellcrash-ebpf] proxy listening at:")) primary_ready=1
-                if (index($0, "EBPF[shellcrash-tailscale] proxy listening at:")) tail_ready=1
-                if (primary_ready && (tailnet == "" || tail_ready)) {
-                    if (NR > 100) { print > logfile; fflush(logfile) }
-                    result("ready")
+        function redact(line, prefix, lower, clean) {
+            # Remove terminal controls before matching keys or persisting output.
+            gsub(/\033\[[0-?]*[ -\/]*[@-~]/, "", line)
+            gsub(/[\001-\010\013-\037\177]/, "", line)
+            while (match(line, /[[:alpha:]][[:alnum:]+.-]*:\/\/[^[:space:]\/]*@/)) {
+                prefix=substr(line, RSTART, RLENGTH)
+                sub(/:\/\/.*/, "://[REDACTED]@", prefix)
+                clean=clean substr(line, 1, RSTART-1) prefix
+                line=substr(line, RSTART+RLENGTH)
+            }
+            line=clean line
+            lower=tolower(line)
+            # Drop the rest of a sensitive assignment, including quoted/spaced
+            # values, so escaping cannot expose part of a credential.
+            if (match(lower, /(^|[^[:alnum:]_-])(authorization|proxy-authorization|pass(word|wd)|secret|token|access[_-]token|refresh[_-]token|api[_-]?key|private[_-]?key|client[_-]secret)[" \t]*[:=]/))
+                line=substr(line, 1, RSTART+RLENGTH-1) "[REDACTED]"
+            if (length(line) > 2048) line=substr(line, 1, 2036) " [truncated]"
+            return line
+        }
+        function diagnostic(line, lower) {
+            lower=tolower(line)
+            if (lower ~ /panic[: ]|fatal error:|^runtime:|^goroutine [0-9]|^sig(segv|bus|abrt|ill)/) stack=1
+            if (lower ~ /(^|[^[:alnum:]_])(error|erro|fatal|panic|failed|failure|sigsegv|sigbus|sigabrt)([^[:alnum:]_]|$)/ ||
+                lower ~ /^runtime:|^goroutine [0-9]/) return 1
+            return stack && (line ~ /^[ \t]*$/ || line ~ /^[ \t]/ ||
+                line ~ /^created by / || line ~ /^[^ \t]+\(/ || line ~ /frames elided/)
+        }
+        function retain(line, i, first) {
+            tail[count % 100]=line
+            count++
+            first=count > 100 ? count-100 : 0
+            for (i=first; i<count; i++) print tail[i % 100] > runtime
+            close(runtime)
+        }
+        {
+            keep=diagnostic($0)
+            if (done && !keep) next
+            line=redact($0)
+            if (!done) {
+                if (NR <= 100) { print line > logfile; fflush(logfile) }
+                if (index($0, "Listener shellcrash-ebpf listen err:") ||
+                    (tailnet != "" && index($0, "Listener shellcrash-tailscale listen err:"))) {
+                    if (NR > 100) { print line > logfile; fflush(logfile) }
+                    result("failed")
+                } else {
+                    if (index($0, "EBPF[shellcrash-ebpf] proxy listening at:")) primary_ready=1
+                    if (index($0, "EBPF[shellcrash-tailscale] proxy listening at:")) tail_ready=1
+                    if (primary_ready && (tailnet == "" || tail_ready)) {
+                        if (NR > 100) { print line > logfile; fflush(logfile) }
+                        result("ready")
+                    }
                 }
             }
+            if (keep) retain(line)
         }
         END { if (!done) result("failed") }
     '
