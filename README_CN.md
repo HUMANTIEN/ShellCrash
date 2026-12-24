@@ -1,6 +1,8 @@
 <h1 align="center">ShellCrash</h1>
 
-本地 Gitea 开发镜像：http://192.168.50.50:3300/HTT0715/Shellcrash-ebpf
+GitHub 与本地 Gitea 开发镜像：
+- GitHub：https://github.com/HUMANTIEN/ShellCrash
+- Gitea：http://192.168.50.50:3300/HTT0715/Shellcrash-ebpf
 
 本工作树设置 `remote.pushDefault=gitea`、`core.hooksPath=.githooks`，每次正常提交后自动推送 Gitea 同名分支；拉取和上游跟踪保持不变。钩子不会自动暂存文件或强制推送；网络或认证失败时保留本地提交并显示重试命令。新克隆需显式配置 `gitea` 远端及以上两项 Git 设置。
 
