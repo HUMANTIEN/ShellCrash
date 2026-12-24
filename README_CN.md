@@ -119,7 +119,7 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 
 ### eBPF 透明代理（可选）
 
-本版本的专用内核固定 [sing-ebpf `fa247775343b`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382)，保留 DNS 策略、IPv6 保护与邻居修复。共享 TC 回程记录按宽限期及时回收；不会在共用接口上运行全局孤儿路由清理。已有自动管理的旧核心会在下次启动时升级，手动安装的核心不会被覆盖。上游 UDP 批处理包装与 Mihomo 所用报文接口不兼容，当前没有宣称获得这项速度提升。
+本版本的专用内核以 [sing-ebpf `fa247775343b`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382) 为基础，保留 DNS 策略、IPv6 保护与邻居修复。共享 TC 回程记录按宽限期及时回收；不会在共用接口上运行全局孤儿路由清理。已有自动管理的旧核心会在下次启动时升级，手动安装的核心不会被覆盖。当前 Mihomo Alpha 与 liuran001 的 Alpha 分支及 CHIZI sing-ebpf 后续提交已做过比对；涉及 nested PID 与 socket_assign 主机路由的后续变更尚未进入本核心，避免在未验证设备路由行为前改变运行路径。上游 UDP 批处理包装与 Mihomo 所用报文接口不兼容，当前没有宣称获得这项速度提升。
 
 新增 `Ebpf` 路由模式，原有 Redir、Mix、TProxy、Tun、纯代理及主旁路模式保持不变。
 
@@ -128,9 +128,9 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 3. 本机默认使用 TC（仅默认出口的本机流量，不接管转发包）；可改用 cgroup v2。混合模式选择 cgroup 时必须指定不包含桥接容器的非根 cgroup 路径，避免容器 socket 在到达桥接接口前被重定向。
 4. 保存并重启 ShellCrash。启动状态会检查实际 eBPF 入站就绪日志，失败不会回退到另一种透明代理。诊断文件为运行目录下的 `ebpf-start.log`；配置检测失败可查看 `error.yaml`。
 
-**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[固定版本的 eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-ab6796512330)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
+**核心：** 在 Linux amd64（x86-64）和 arm64（AArch64）设备上，如果 ShellCrash 安装目录没有 `CrashCore.ebpf`，eBPF 启动时会从[最新兼容的 [eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases)下载对应架构的专用核心。下载时先校验压缩包的 SHA-256，再检查解压后核心的版本、架构及 eBPF/DNS 策略标签，并在 `.ebpf-core-release` 记录发布版本和未压缩核心的 SHA-256。后续启动时，仅当自动安装的核心版本已过期且校验值仍与记录一致，才会自动升级；之前固定发布版的原始核心也可在没有记录时被准确识别并升级。已是当前版本时不会重复下载。下载或校验失败时保留原核心。其他手动安装或修改过的核心不会被覆盖；普通核心不受影响。
 
-进入 **更新／卸载 → 内核（2）→ Mihomo eBPF（8）**，按 `1` 比对已安装核心与当前脚本固定的发布版本，不下载文件；按 `2` 安装或更新。在 eBPF 模式下，**更新当前内核（7）** 也会更新专用核心。手动安装或修改过的核心不会被覆盖；更新在下次重启服务后生效。
+进入 **更新／卸载 → 内核（2）→ Mihomo eBPF（8）**，按 `1` 查询 GitHub 并比对最新兼容核心，不下载核心文件；按 `2` 安装或更新。查询失败时保留已安装核心；手动安装或修改过的核心不会被覆盖。在 eBPF 模式下，**更新当前内核（7）** 也会更新专用核心。手动安装或修改过的核心不会被覆盖；更新在下次重启服务后生效。
 
 其他系统或架构以及离线安装需手动将兼容的 `CrashCore.ebpf` 放入安装目录。也可从 Actions 的 **Build eBPF core** 下载 Linux amd64/arm64 构建产物（校验 `CrashCore.ebpf.sha256`），或从 [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) 自行编译 `with_gvisor,with_ebpf` 版本并保留 Go 构建信息。自动下载需要 `curl`、CA 证书、`gzip`、`sha256sum` 和用于检查构建标签的 `strings` 或 Go。
 
@@ -148,28 +148,18 @@ curl -q -fL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-ti
 
 **旁路由：** 将 LAN 客户端网关与 DNS 指向旁路由的 LAN 地址，DNS 端口为 53（无需把核心 1053 端口开放给 LAN），选择仅 LAN/容器或混合模式并填写实际入站接口及源 CIDR。开启下游 DNS 劫持后，选中客户端到旁路由地址的 TCP/UDP 53 查询同样进入核心的 DNS 分流。未选中客户端继续使用系统原有 DNS。
 
-**手动安装核心（可选）：** 适用于预下载、离线安装或自定义编译。将以下命令在有网络的 Linux 设备上执行：
+**手动安装核心（可选）：** 适用于离线设备或预下载核心。打开 [ShellCrash eBPF 发布页](https://github.com/HUMANTIEN/ShellCrash/releases)，选择最新的非草稿、非预发布 `ebpf-core-*` 版本，并下载对应架构的 `.gz` 核心及同版本 `.gz.sha256` 校验文件。核心发布使用 `latest=false`，GitHub 通用的 `/releases/latest/download` 地址不会指向这些核心。验证并解压：
 
 ```sh
-(
-  set -e
-  case "$(uname -m)" in
-    x86_64|amd64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    *) echo '没有对应的预编译核心' >&2; exit 1 ;;
-  esac
-  asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-ab6796512330'
-  curl -fL -O "$base/$asset"
-  curl -fL -O "$base/$asset.sha256"
-  sha256sum -c "$asset.sha256"
-  gzip -dc "$asset" > CrashCore.ebpf
-  chmod 755 CrashCore.ebpf
-  ./CrashCore.ebpf -v
-)
+sha256sum -c CrashCore.ebpf-linux-ARCH.gz.sha256
+gzip -dc CrashCore.ebpf-linux-ARCH.gz > CrashCore.ebpf
+chmod 755 CrashCore.ebpf
+./CrashCore.ebpf -v
 ```
 
-将文件复制到实际 ShellCrash 安装目录（`$CRASHDIR/CrashCore.ebpf`），不要替换普通核心。若要将手动安装的核心切回自动管理，请停止 ShellCrash，将专用核心及已有的 `.ebpf-core-release` 记录移至备份目录，再以 eBPF 模式启动。跨架构预下载时手动选择目标架构的资产。独立运行及源码编译见 [mihomo Fork](https://github.com/HUMANTIEN/mihomo)。
+将 `ARCH` 替换为 `amd64` 或 `arm64`，再把 `CrashCore.ebpf` 放入 `$CRASHDIR/CrashCore.ebpf`，不要替换普通核心。
+
+若要将手动安装的核心切回自动管理，请停止 ShellCrash，将专用核心及已有的 `.ebpf-core-release` 记录移至备份目录，再以 eBPF 模式启动。独立运行及源码编译见 [mihomo Fork](https://github.com/HUMANTIEN/mihomo)。
 
 ### Tailscale Exit Node（实验性，纯 eBPF）
 

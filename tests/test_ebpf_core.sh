@@ -14,8 +14,13 @@ ln -s "$root/scripts/libs" "$CRASHDIR/libs"
 printf '%s\n' 'type: vless' 'GEOIP,CN' >"$CRASHDIR/yamls/config.yaml"
 redir_mod=Ebpf
 crashcore=meta
+# The fixture pins its fake release; production resolves the newest release
+# from the GitHub release list when this variable is empty.
+EBPF_CORE_RELEASE=ebpf-core-0123456789ab
 start_old=ON
 dns_mod=redir_host
+find_para=
+cpucore=amd64
 . "$root/scripts/starts/check_core.sh"
 . "$root/scripts/starts/clash_check.sh"
 
@@ -33,7 +38,7 @@ uname() { case "$1" in -m) printf '%s\n' "$arch_name" ;; -s) printf 'Linux\n' ;;
 curl() {
     [ "$1" = -q ] || fail 'curlrc was not disabled first'
     shift
-    mode= globoff= fail_http= redirect= proto= redir_proto= connect= speed= stall= max= dest=
+    mode= globoff= fail_http= redirect= proto= redir_proto= connect= speed= stall= max= dest= url=
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --silent|--progress-bar) mode=$1 ;;
@@ -47,34 +52,46 @@ curl() {
             --speed-time) stall=$2; shift ;;
             --max-time) max=$2; shift ;;
             -o) dest=$2; shift ;;
-            --) shift; break ;;
+            --) shift; [ "$#" = 1 ] || fail 'unexpected URL count'; url=$1; shift; break ;;
+            https://*) [ -z "$url" ] || fail 'multiple curl URLs'; url=$1 ;;
             *) fail "unexpected curl option: $1" ;;
         esac
         shift
     done
-    [ "$#" = 1 ] && [ -n "$dest" ] || fail 'unexpected transfer arguments'
+    [ "$#" = 0 ] && [ -n "$url" ] && [ -n "$dest" ] || fail 'unexpected transfer arguments'
     [ -n "$mode" ] && [ -n "$globoff" ] && [ -n "$fail_http" ] && [ -n "$redirect" ] &&
         [ "$proto" = '=https' ] && [ "$redir_proto" = '=https' ] || fail 'unsafe curl transfer'
-    [ "$connect" -gt 0 ] && [ "$connect" -le 10 ] && [ "$speed" -gt 0 ] &&
-        [ "$stall" -gt 0 ] && [ "$stall" -le 10 ] || fail 'unbounded connect or stall timeout'
-    case "$1" in *.sha256) cap=20 ;; *) cap=90 ;; esac
+    case "$url" in *.sha256) cap=20 ;; *) cap=90 ;; esac
     [ "$max" -gt "$connect" ] && [ "$max" -le "$cap" ] || fail 'unbounded total timeout'
-    case "$1" in
+    case "$url" in https://api.github.com/*) [ "$connect" -le 10 ] || fail 'unbounded API timeout' ;; *)
+        [ "$speed" -gt 0 ] && [ "$stall" -gt 0 ] && [ "$stall" -le 10 ] || fail 'unbounded transfer stall timeout' ;;
+    esac
+    case "$url" in
+        https://api.github.com/repos/HUMANTIEN/ShellCrash/releases\?per_page=100)
+            [ "${release_query:-ok}" = ok ] || return 22
+            if [ -n "${release_json:-}" ]; then printf '%s\n' "$release_json" >"$dest"; else
+                printf '%s\n' '[{"tag_name":"v1.0","draft":false,"prerelease":false,"assets":[]},{"tag_name":"ebpf-core-0123456789ab","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]' >"$dest"
+            fi
+            return 0
+            ;;
         https://mirror.example.org/*)
-            printf '%s\n' "$1" >>"$sandbox/mirror-requests"
+            printf '%s\n' "$url" >>"$sandbox/mirror-requests"
             if [ "${mirror_fixture:-}" = stalled ]; then
                 printf 'partial archive' >"$dest"
-                printf '\r#####  5.0%%\ncurl: (28) stalled: %s\n' "$1" >&2
+                printf '\r#####  5.0%%\ncurl: (28) stalled: %s\n' "$url" >&2
                 return 28
             fi
-            cp "$sandbox/${mirror_fixture:-not-found}" "$dest" || return 22
+            case "$url" in
+                *.sha256) cp "$sandbox/mirror-checksum" "$dest" || return 22 ;;
+                *) cp "$sandbox/${mirror_fixture:-not-found}" "$dest" || return 22 ;;
+            esac
             return 0
             ;;
         https://github.com/HUMANTIEN/ShellCrash/releases/download/"$EBPF_CORE_RELEASE"/CrashCore.ebpf-linux-*) ;;
-        *) fail "unexpected core URL: $1" ;;
+        *) fail "unexpected core URL: $url" ;;
     esac
-    printf '%s\n' "${1##*/}" >>"$sandbox/requests"
-    cp "$sandbox/assets/${1##*/}" "$dest" 2>/dev/null || return 22
+    printf '%s\n' "${url##*/}" >>"$sandbox/requests"
+    cp "$sandbox/assets/${url##*/}" "$dest" 2>/dev/null || return 22
 }
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
@@ -133,6 +150,32 @@ cmp -s "$CRASHDIR/CrashCore.ebpf" "$TMPDIR/CrashCore" || fail 'installed the wro
 mv "$CRASHDIR/CrashCore.ebpf" "$sandbox/manual"
 mkdir "$sandbox/assets"
 arch_name=x86_64
+# Resolve the newest compatible eBPF release, ignoring unrelated, draft, and
+# prerelease entries; the assets must belong to that same release object.
+release_json='[{"tag_name":"v9.0","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]},{"tag_name":"ebpf-core-1234567","draft":true,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]},{"tag_name":"ebpf-core-0123456789abcdef0123456789abcdef01234567","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]'
+[ "$(EBPF_CORE_RELEASE= ebpf_core_latest_release amd64)" = ebpf-core-0123456789abcdef0123456789abcdef01234567 ] || fail 'did not select newest valid variable-length eBPF tag'
+release_json='[{"tag_name":"ebpf-core-1234567890abcdef","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"}]},{"tag_name":"ebpf-core-fedcba0987654321","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]'
+EBPF_CORE_RELEASE=; ebpf_core_latest_release amd64 >/dev/null 2>&1 && fail 'combined assets from unrelated release objects'
+release_json='[{"tag_name":"ebpf-core-1234567890abcdef","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]'
+[ "$(EBPF_CORE_RELEASE= ebpf_core_latest_release amd64)" = ebpf-core-1234567890abcdef ] || fail 'same-tag valid release lookup failed'
+release_query=fail; EBPF_CORE_RELEASE=; ebpf_core_latest_release amd64 >/dev/null 2>&1 && fail 'API failure accepted'; release_query=ok
+# Reject malformed responses and fields that only resemble release metadata.
+for release_json in \
+    '{"tag_name":"ebpf-core-1234567","draft":false,"prerelease":false,"assets":[]}' \
+    '[{"tag_name":"ebpf-core-1234567","draft":false,"prerelease":true,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]' \
+    '[{"tag_name":"ebpf-core-1234567","draft":false,"prerelease":false,"assets":[],"other":{"name":"CrashCore.ebpf-linux-amd64.gz","assets":[{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}}]' \
+    '[{"tag_name":"ebpf-core-1234567","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-arm64.gz"},{"name":"CrashCore.ebpf-linux-arm64.gz.sha256"}]}]' \
+    '[{"tag_name":"ebpf-core-1234567","draft":falsejunk,"prerelease":false,"assets":[]}]' \
+    '[{"tag_name":"ebpf-core-1234567","draft":false,"prerelease":false,"assets":[]}] trailing'; do
+    if ebpf_core_latest_release amd64 >/dev/null 2>&1; then fail 'invalid or incompatible release response accepted'; fi
+done
+release_json=
+(
+    EBPF_CORE_RELEASE=; release_query=fail
+    ebpf_core_prepare && fail 'missing core accepted after failed API lookup'
+    [ ! -e "$CRASHDIR/CrashCore.ebpf" ] || fail 'failed API lookup created a core'
+)
+EBPF_CORE_RELEASE=ebpf-core-0123456789ab
 expect_ebpf_rejected 'missing release' '下载失败'
 [ ! -e "$CRASHDIR/CrashCore.ebpf" ] || fail 'cached a core after a failed download'
 asset=CrashCore.ebpf-linux-amd64.gz
@@ -190,6 +233,32 @@ check_core || fail 'prepared upgraded core was rejected'
 cmp -s "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf" || fail 'stale managed core not replaced'
 [ "$(cat "$marker")" = "$expected_marker" ] || fail 'stale marker not updated'
 
+# Marker ownership accepts abbreviated and full revisions, but not malformed
+# release IDs, mismatching bytes, or a matching current release.
+(
+    digest=$(ebpf_core_digest "$CRASHDIR/CrashCore.ebpf")
+    for tag in ebpf-core-1234567 ebpf-core-1234567890abcdef ebpf-core-0123456789abcdef0123456789abcdef01234567; do
+        printf '%s %s\n' "$tag" "$digest" >"$marker"
+        [ "$(ebpf_core_upgrade_digest)" = "$digest" ] || fail 'valid variable-length ownership marker rejected'
+    done
+    for tag in ebpf-core-123456 ebpf-core-XYZ1234 ebpf-core-0123456789abcdef0123456789abcdef012345678 ebpf-core-1234567/extra; do
+        printf '%s %s\n' "$tag" "$digest" >"$marker"
+        if ebpf_core_upgrade_digest >/dev/null; then fail 'invalid release marker authorized overwrite'; fi
+    done
+    printf '%s\n' "$expected_marker" >"$marker"
+    EBPF_CORE_RELEASE=; release_query=fail
+    ebpf_core_prepare || fail 'API lookup failure rejected a valid managed cached core'
+    cmp -s "$CRASHDIR/CrashCore.ebpf" "$sandbox/release-amd64" || fail 'API failure changed managed bytes'
+    [ "$(cat "$marker")" = "$expected_marker" ] || fail 'API failure changed managed ownership'
+)
+# The successful lookup of the installed tag must not download it again.
+requests=$(wc -l <"$sandbox/requests")
+(
+    EBPF_CORE_RELEASE=
+    ebpf_core_prepare || fail 'resolved current tag rejected a valid managed core'
+)
+[ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'same resolved release triggered download'
+
 # An owner marker with a stale release ID does not authorize overwriting bytes
 # changed by the user. A markerless installation likewise needs an exact legacy match.
 cp "$sandbox/manual" "$CRASHDIR/CrashCore.ebpf"
@@ -200,6 +269,12 @@ requests=$(wc -l <"$sandbox/requests")
 check_core || fail 'modified manual core rejected for old modes'
 cmp -s "$sandbox/modified" "$CRASHDIR/CrashCore.ebpf" || fail 'modified manual core overwritten'
 [ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'downloaded over a modified core'
+(
+    EBPF_CORE_RELEASE=; release_query=fail
+    ebpf_core_prepare || fail 'API lookup failure rejected a valid manual core'
+    cmp -s "$sandbox/modified" "$CRASHDIR/CrashCore.ebpf" || fail 'API failure changed manual bytes'
+)
+[ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'API failure downloaded over a manual core'
 (
     . "$root/scripts/libs/ebpf_config.sh"
     firewall_area=3
@@ -252,8 +327,8 @@ rm -r "$sandbox/assets"
 check_core || fail 'cached core required network access'
 [ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 're-downloaded a cached core'
 
-# An accelerator serves the archive only. The expected hash comes from the
-# installed script; a bad mirror is never used as an executable.
+# Accelerated archives are accepted only against the downloaded release
+# checksum; a mismatching mirror is never used as an executable.
 arch_name=x86_64
 asset=CrashCore.ebpf-linux-amd64.gz
 mkdir "$sandbox/assets"
@@ -261,16 +336,14 @@ gzip -c "$sandbox/release-amd64" >"$sandbox/assets/$asset"
 (cd "$sandbox/assets" && sha256sum "$asset" >"$asset.sha256")
 cp "$sandbox/assets/$asset" "$sandbox/good-mirror"
 printf 'not the released binary\n' >"$sandbox/bad-mirror"
-ebpf_core_mirror_digest() {
-    [ "$1" = amd64 ] || return 1
-    ebpf_core_digest "$sandbox/good-mirror"
-}
+cp "$sandbox/assets/$asset.sha256" "$sandbox/mirror-checksum"
 github_accel=https://mirror.example.org/gh
 rm "$CRASHDIR/CrashCore.ebpf" "$marker"
 mirror_fixture=good-mirror
 check_core || fail 'verified mirror download failed'
 [ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'official server contacted after accepted mirror download'
-[ "$(cat "$sandbox/mirror-requests")" = "$github_accel/https://github.com/HUMANTIEN/ShellCrash/releases/download/$EBPF_CORE_RELEASE/$asset" ] || fail 'mirror archive URL incorrect'
+mirror_base=$github_accel/https://github.com/HUMANTIEN/ShellCrash/releases/download/$EBPF_CORE_RELEASE/$asset
+[ "$(cat "$sandbox/mirror-requests")" = "$(printf '%s\n' "$mirror_base.sha256" "$mirror_base")" ] || fail 'mirror release checksum or archive URL incorrect'
 cmp -s "$CRASHDIR/CrashCore.ebpf" "$sandbox/release-amd64" || fail 'incorrect mirror content installed'
 rm "$CRASHDIR/CrashCore.ebpf" "$marker"
 mirror_fixture=bad-mirror
@@ -296,7 +369,9 @@ cmp -s "$TMPDIR/CrashCore" "$sandbox/release-amd64" || fail 'failed fallback cha
 cp "$sandbox/release-amd64" "$CRASHDIR/CrashCore.ebpf"
 
 # When leaving eBPF, ordinary cache discovery must never move or select the dedicated core.
-dd if=/dev/zero bs=1024 count=1024 >>"$CRASHDIR/CrashCore.raw" 2>/dev/null
+# Avoid a platform-specific zero device while making ordinary cache discovery
+# exercise the same size threshold as a real core.
+awk 'BEGIN { line = sprintf("%064d", 0); for (i = 0; i < 16384; i++) print line }' >>"$CRASHDIR/CrashCore.raw"
 redir_mod=Redir
 BINDIR=$sandbox/normal-cache
 mkdir -p "$BINDIR"

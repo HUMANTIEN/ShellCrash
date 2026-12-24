@@ -119,7 +119,7 @@ Import a valid Mihomo configuration or subscription before enabling eBPF below. 
 
 ### Optional eBPF transparent proxy
 
-The dedicated core pins [sing-ebpf `fa247775343b`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382). DNS policies, IPv6 protection and neighbor repair are retained. The new shared-route reclaim API is not invoked globally on shared interfaces. Managed older cores upgrade on next startup; manually supplied cores are preserved.
+The dedicated core is based on [sing-ebpf `fa247775343b`](https://github.com/CHIZI-0618/sing-ebpf/tree/fa247775343bbcdb0b19d782c1f183fb2e0a6382). DNS policies, IPv6 protection and neighbor repair are retained. The shared-route reclaim API is not invoked globally on shared interfaces. Managed older cores upgrade on next startup; manually supplied cores are preserved.
 
 The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and bypass modes are unchanged.
 
@@ -128,9 +128,9 @@ The `Ebpf` routing mode is additional: Redir, Mix, TProxy, Tun, pure proxy and b
 3. Local TC (the default) intercepts locally originated traffic on the default egress interface and excludes forwarded packets. Alternatively select cgroup v2. For hybrid cgroup mode, specify a non-root host-only cgroup hierarchy excluding bridged containers, so their sockets are not redirected before reaching shared TC.
 4. Save and restart. Startup checks the actual eBPF inbound ready log, not merely the controller. Failures do not fall back to another transparent mode. See `ebpf-start.log` in the runtime directory and `error.yaml` for a failed config test.
 
-**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the [pinned eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-ab6796512330) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
+**Core:** On Linux amd64 (x86-64) and arm64 (AArch64), ShellCrash automatically downloads the architecture-matched core from the latest compatible [eBPF release](https://github.com/HUMANTIEN/ShellCrash/releases) at eBPF startup if there is no `CrashCore.ebpf` in the ShellCrash installation directory. It checks the compressed download's SHA-256, checks the unpacked executable's release version, architecture and eBPF/DNS-policy tags, and records its release and uncompressed SHA-256 in `.ebpf-core-release`. On subsequent starts, it upgrades an older automatically installed core only if its checksum still matches that record; the exact binaries from the previous pinned release are also recognized without a record. A current core needs no download. An unsuccessful download or validation leaves the existing core unchanged. Other manually supplied or modified cores are not overwritten; the regular core stays separate.
 
-In **Update/Uninstall → Core (2) → Mihomo eBPF (8)**, press `1` to check the installed core against this script's pinned release without downloading anything, or `2` to install or update it. In eBPF mode, **Update current core (7)** also updates the dedicated core. The update preserves manually installed or modified cores and takes effect at the next restart.
+In **Update/Uninstall → Core (2) → Mihomo eBPF (8)**, press `1` to check the installed core against the latest compatible release discovered from GitHub without downloading anything, or `2` to install or update it. In eBPF mode, **Update current core (7)** also updates the dedicated core. The update preserves manually installed or modified cores and takes effect at the next restart.
 
 For other systems or architectures, or for offline installation, place a compatible `CrashCore.ebpf` in that directory yourself. Linux amd64/arm64 builds are also available as artifacts from **Build eBPF core** in Actions (verify `CrashCore.ebpf.sha256`), or build [HUMANTIEN/mihomo](https://github.com/HUMANTIEN/mihomo) with `with_gvisor,with_ebpf` and retain Go build metadata. Automatic downloads need `curl`, CA certificates, `gzip`, `sha256sum`, and `strings` or Go to check the build tag.
 
@@ -148,28 +148,18 @@ When the LAN dashboard is enabled, ShellCrash detects OpenWrt fw4/nftables or ip
 
 **Side router:** Point LAN clients' gateway and DNS at the side router's LAN address (DNS port 53, not the core's private port 1053). Select shared or hybrid mode with the actual ingress interfaces and source CIDRs. With downstream DNS hijacking enabled, TCP/UDP port 53 queries to the router itself enter the core's DNS policy. Unselected clients retain the system's ordinary DNS service.
 
-**Manual core installation (optional):** For an offline device, a pre-downloaded core, or a custom build, download and verify the appropriate Linux asset:
+**Manual core installation (optional):** For an offline device or a pre-downloaded core, open the [ShellCrash eBPF releases](https://github.com/HUMANTIEN/ShellCrash/releases), choose the newest non-draft, non-prerelease `ebpf-core-*` release that contains the asset for your Linux architecture, and download both the `.gz` asset and its matching `.gz.sha256` file. The core releases are published with `latest=false`, so GitHub's generic `/releases/latest/download` URL does not select them. Verify and unpack the files:
 
 ```sh
-(
-  set -e
-  case "$(uname -m)" in
-    x86_64|amd64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    *) echo 'No prebuilt core for this architecture' >&2; exit 1 ;;
-  esac
-  asset="CrashCore.ebpf-linux-$arch.gz"
-  base='https://github.com/HUMANTIEN/ShellCrash/releases/download/ebpf-core-ab6796512330'
-  curl -fL -O "$base/$asset"
-  curl -fL -O "$base/$asset.sha256"
-  sha256sum -c "$asset.sha256"
-  gzip -dc "$asset" > CrashCore.ebpf
-  chmod 755 CrashCore.ebpf
-  ./CrashCore.ebpf -v
-)
+sha256sum -c CrashCore.ebpf-linux-ARCH.gz.sha256
+gzip -dc CrashCore.ebpf-linux-ARCH.gz > CrashCore.ebpf
+chmod 755 CrashCore.ebpf
+./CrashCore.ebpf -v
 ```
 
-Copy the file to the actual ShellCrash installation directory (`$CRASHDIR/CrashCore.ebpf`), without replacing the ordinary core. To return from a custom installation to automatic core management, stop ShellCrash, move the dedicated core and any `.ebpf-core-release` record to a backup location, and restart in eBPF mode. When downloading on a different architecture, select the target architecture manually. See the [Mihomo fork](https://github.com/HUMANTIEN/mihomo) for standalone operation and source builds.
+Replace `ARCH` with `amd64` or `arm64` and copy `CrashCore.ebpf` into the actual ShellCrash installation directory (`$CRASHDIR/CrashCore.ebpf`), without replacing the ordinary core.
+
+To return from a custom installation to automatic core management, stop ShellCrash, move the dedicated core and any `.ebpf-core-release` record to a backup location, and restart in eBPF mode. See the [Mihomo fork](https://github.com/HUMANTIEN/mihomo) for standalone operation and source builds.
 
 ### Tailscale Exit Node (experimental, eBPF-only)
 

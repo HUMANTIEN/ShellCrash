@@ -35,6 +35,7 @@ load_lang() {
 }
 . "$root/scripts/menus/9_upgrade.sh"
 . "$CRASHDIR/libs/ebpf_core.sh"
+EBPF_CORE_RELEASE=ebpf-core-0123456789abcdef0123456789abcdef01234567
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 line_break() { :; }
 separator_line() { :; }
@@ -65,7 +66,7 @@ make_core "$work/old" HUMANTIEN-Alpha-0123456789ab
 make_core "$TMPDIR/CrashCore" previous-runtime
 check_ebpf_core >"$work/status"
 grep -Fq "$UPG_EBPF_NOT_INSTALLED" "$work/status" || fail 'missing core status'
-grep -Fq "$rev" "$work/status" || fail 'missing pinned target'
+grep -Fq "$rev" "$work/status" || fail 'missing latest compatible target'
 arch=mips
 get_ebpf_core >"$work/status"
 grep -Fq "$UPG_EBPF_MANUAL_ARCH" "$work/status" || fail 'missing unsupported architecture guidance'
@@ -82,7 +83,7 @@ grep -Fq "$UPG_EBPF_UPDATE" "$work/menu" || fail 'no eBPF update action'
 if grep -Fq 'ordinary-version' "$work/menu"; then fail 'eBPF update page showed ordinary version'; fi
 [ ! -e "$work/downloads" ] || fail 'version check downloaded an asset'
 printf '8\n2\n0\n0\n' | setcore >"$work/menu"
-cmp -s "$core" "$work/new" || fail 'independent update did not install pinned version'
+cmp -s "$core" "$work/new" || fail 'independent update did not install latest compatible version'
 grep -Fq "$UPG_EBPF_RESTART_HINT" "$work/menu" || fail 'missing restart hint'
 grep -Fq "$UPG_EBPF_CURRENT" "$work/menu" || fail 'current managed build not detected'
 # Updating a current eBPF core does not invoke the ordinary downloader or reinstall.

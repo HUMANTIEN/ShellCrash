@@ -523,10 +523,12 @@ ebpf_core_menu_version() {
     fi
 }
 
-# The download target is pinned to this ShellCrash version, not GitHub latest.
+# The target is resolved from the newest compatible GitHub eBPF release.
 check_ebpf_core() {
-    local ebpf_version ebpf_status ebpf_release
-    ebpf_release=HUMANTIEN-Alpha-${EBPF_CORE_RELEASE#ebpf-core-}
+    local ebpf_version ebpf_status ebpf_release latest_arch
+    latest_arch=$(ebpf_core_arch 2>/dev/null || :)
+    [ -n "${EBPF_CORE_RELEASE:-}" ] || [ -z "$latest_arch" ] || ebpf_core_resolve_release "$latest_arch" || :
+    ebpf_release=${EBPF_CORE_RELEASE:+HUMANTIEN-Alpha-${EBPF_CORE_RELEASE#ebpf-core-}}
     ebpf_version=$(ebpf_core_menu_version)
     if ebpf_core_missing; then
         ebpf_status=$UPG_EBPF_CAN_INSTALL
@@ -539,6 +541,7 @@ check_ebpf_core() {
     else
         ebpf_status=$UPG_EBPF_MANUAL
     fi
+    [ -n "$ebpf_release" ] || ebpf_release=$UPG_EBPF_LATEST_UNKNOWN
     comp_box "Mihomo eBPF" "$UPG_EBPF_INSTALLED$ebpf_version" "$UPG_EBPF_RELEASE$ebpf_release" "$ebpf_status"
 }
 

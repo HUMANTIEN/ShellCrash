@@ -1,4 +1,5 @@
-EBPF_CORE_RELEASE=ebpf-core-ab6796512330
+# Populated by ebpf_core_latest_release before a managed download/check.
+: "${EBPF_CORE_RELEASE:=}"
 
 # Recognize an exact tag from mihomo -v or the Go build settings.
 ebpf_core_has_tag() {
@@ -56,6 +57,7 @@ ebpf_core_arch() {
 # Verify the release revision, target architecture, DNS-policy capability and
 # actual build tag independently before accepting an automatic download.
 ebpf_core_release_supported() (
+    ebpf_core_resolve_release "$2" || return 1
     version=$("$1" -v 2>/dev/null) || return 1
     printf '%s\n' "$version" | LC_ALL=C awk -v arch="$2" -v revision="HUMANTIEN-Alpha-${EBPF_CORE_RELEASE#ebpf-core-}" '
         $1 == "Mihomo" && $2 == "Meta" && $3 == revision && $4 == "linux" && $5 == arch { found = 1 }
@@ -93,8 +95,9 @@ ebpf_core_upgrade_digest() (
     if [ -e "$marker" ] || [ -L "$marker" ]; then
         [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
         expected=$(LC_ALL=C awk -v current="$EBPF_CORE_RELEASE" '
-            NR == 1 && NF == 2 && $1 != current && length($1) == 22 &&
-                $1 ~ /^ebpf-core-[0-9a-f]+$/ && length($2) == 64 && $2 ~ /^[0-9a-f]+$/ { digest = $2 }
+            NR == 1 && NF == 2 && $1 != current &&
+                $1 ~ /^ebpf-core-[0-9a-f]+$/ && length($1) >= 17 && length($1) <= 50 &&
+                length($2) == 64 && $2 ~ /^[0-9a-f]+$/ { digest = $2 }
             END { if (NR == 1 && digest != "") print digest; else exit 1 }
         ' "$marker") || return 1
     else
@@ -110,14 +113,111 @@ ebpf_core_needs_download() {
     ebpf_core_missing || ebpf_core_upgrade_digest >/dev/null
 }
 
-# A third party supplying both the binary and checksum is not verification.
-# These are the official compressed asset digests for EBPF_CORE_RELEASE.
-ebpf_core_mirror_digest() {
-    case "$EBPF_CORE_RELEASE:$1" in
-        ebpf-core-ab6796512330:amd64) printf '%s\n' c5647ec0fe5a730999d9413fd6698d8b326db0b08b4f94b256da9545f51be302 ;;
-        ebpf-core-ab6796512330:arm64) printf '%s\n' 9c6c5f7062899a7f62201c4d88b5bd38e752cf814cc6171afd7b11e4ff6f94f9 ;;
-        *) return 1 ;;
-    esac
+# Latest releases are selected from GitHub's ordered release list. The asset
+# checksum is always downloaded from the selected release and verified before
+# installation; no digest table is needed here.
+ebpf_core_latest_release() (
+    arch=${1:-$(ebpf_core_arch)} || return 1
+    asset=CrashCore.ebpf-linux-$arch.gz
+    api=https://api.github.com/repos/HUMANTIEN/ShellCrash/releases?per_page=100
+    stage=$(mktemp "${TMPDIR:-/tmp}/.ebpf-release-query.XXXXXX") || return 1
+    trap 'rm -f "$stage"' 0
+    if command -v github_accel_url >/dev/null 2>&1 && mirror=$(github_accel_url "$api"); then api=$mirror; fi
+    command -v curl >/dev/null 2>&1 || return 1
+    curl -q --globoff --fail --silent --location \
+        --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 20 \
+        -o "$stage" "$api" || return 1
+    # Parse JSON structurally: only direct release fields and names in its own
+    # assets array are candidates. Nested metadata and quoted body text cannot
+    # supply a tag, a release flag, or a missing asset.
+    LC_ALL=C awk -v asset="$asset" '
+        function ws() { while (substr(json, pos, 1) ~ /^[[:space:]]$/) pos++ }
+        function string(    c, out, hex, j, number) {
+            if (substr(json, pos++, 1) != "\"") exit 1
+            out = ""
+            while (pos <= length(json)) {
+                c = substr(json, pos++, 1)
+                if (c == "\"") return out
+                if (c ~ /[[:cntrl:]]/) exit 1
+                if (c == "\\") {
+                    c = substr(json, pos++, 1)
+                    if (c == "u") {
+                        hex = substr(json, pos, 4)
+                        if (length(hex) != 4 || hex ~ /[^0-9a-fA-F]/) exit 1
+                        pos += 4; number = 0
+                        for (j = 1; j <= 4; j++) number = number * 16 + index("0123456789abcdef", tolower(substr(hex, j, 1))) - 1
+                        c = number >= 32 && number < 127 ? sprintf("%c", number) : "?"
+                    } else if (c ~ /^[bfnrt]$/) c = " "
+                    else if (c != "\"" && c != "\\" && c != "/") exit 1
+                }
+                out = out c
+            }
+            exit 1
+        }
+        function value(scope,    c, key, child, type, text, token, seen) {
+            ws(); c = substr(json, pos, 1)
+            if ((scope == "release" || scope == "asset") && c != "{") exit 1
+            if ((scope == "releases" || scope == "assets") && c != "[") exit 1
+            if (c == "{") {
+                pos++; ws()
+                if (substr(json, pos, 1) != "}") {
+                    while (1) {
+                        ws(); key = string()
+                        if (seen[key]++) exit 1
+                        ws(); if (substr(json, pos++, 1) != ":") exit 1
+                        child = scope == "release" && key == "assets" ? "assets" : ""
+                        type = value(child); text = scalar
+                        if (scope == "release") {
+                            if (key == "tag_name") { if (type != "string") exit 1; tag = text }
+                            if (key == "draft") draft = type == "boolean" && text == "false"
+                            if (key == "prerelease") prerelease = type == "boolean" && text == "false"
+                        } else if (scope == "asset" && key == "name" && type == "string") {
+                            if (text == asset) binary = 1
+                            if (text == asset ".sha256") checksum = 1
+                        }
+                        ws(); c = substr(json, pos++, 1)
+                        if (c == "}") break
+                        if (c != ",") exit 1
+                    }
+                } else pos++
+                return "object"
+            }
+            if (c == "[") {
+                pos++; ws()
+                if (substr(json, pos, 1) != "]") {
+                    while (1) {
+                        child = scope == "releases" ? "release" : (scope == "assets" ? "asset" : "")
+                        if (scope == "releases") { tag = ""; draft = prerelease = binary = checksum = 0 }
+                        value(child)
+                        if (scope == "releases" && result == "" && tag ~ /^ebpf-core-[0-9a-f]+$/ && length(tag) >= 17 && length(tag) <= 50 && draft && prerelease && binary && checksum) result = tag
+                        ws(); c = substr(json, pos++, 1)
+                        if (c == "]") break
+                        if (c != ",") exit 1
+                    }
+                } else pos++
+                return "array"
+            }
+            if (c == "\"") { scalar = string(); return "string" }
+            token = substr(json, pos)
+            if (!match(token, /^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)/)) exit 1
+            scalar = substr(token, 1, RLENGTH); pos += RLENGTH
+            return scalar == "true" || scalar == "false" ? "boolean" : "literal"
+        }
+        { json = json $0 "\n" }
+        END {
+            pos = 1; value("releases"); ws()
+            if (pos <= length(json) || result == "") exit 1
+            print result
+        }
+    ' "$stage"
+)
+
+ebpf_core_resolve_release() {
+    [ -n "${EBPF_CORE_RELEASE:-}" ] || EBPF_CORE_RELEASE=$(ebpf_core_latest_release "${1:-$(ebpf_core_arch)}") || return 1
+    printf '%s\n' "$EBPF_CORE_RELEASE" | LC_ALL=C awk '
+        NR == 1 && $0 ~ /^ebpf-core-[0-9a-f]+$/ && length($0) >= 17 && length($0) <= 50 { valid = 1 }
+        END { exit !(NR == 1 && valid) }
+    '
 }
 
 ebpf_core_fetch() (
@@ -174,6 +274,10 @@ ebpf_core_download() (
         logger "缺少 eBPF 专用内核；此架构 ($(uname -m)) 没有自动下载，需手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
         return 1
     fi
+    if ! ebpf_core_resolve_release "$arch"; then
+        logger '无法查询 GitHub 最新 eBPF 核心；未替换现有核心，请检查网络或加速设置！' 31
+        return 1
+    fi
     if ! command -v curl >/dev/null || ! command -v gzip >/dev/null || ! command -v sha256sum >/dev/null; then
         logger "缺少 eBPF 专用内核；自动下载需要 curl、gzip 和 sha256sum，也可手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
         return 1
@@ -188,16 +292,15 @@ ebpf_core_download() (
     url=https://github.com/HUMANTIEN/ShellCrash/releases/download/$EBPF_CORE_RELEASE/$asset
     logger "正在准备 Mihomo eBPF 内核 (linux/$arch)…" 33 off
     mirror_ok=0
-    if mirror_url=$(github_accel_url "$url") && expected=$(ebpf_core_mirror_digest "$arch"); then
-        if ebpf_core_fetch_phase "$stage/$asset" "$mirror_url" '内核包（GitHub 加速源）' 90; then
-            logger '正在校验 GitHub 加速源内核包的 SHA-256…' 33 off
-            if [ "$(ebpf_core_digest "$stage/$asset")" = "$expected" ]; then
-                mirror_ok=1
-            else
-                logger 'GitHub 加速源内核包 SHA-256 校验失败！' 33 off
-            fi
+    if mirror_url=$(github_accel_url "$url"); then
+        mirror_checksum=$mirror_url.sha256
+        if ebpf_core_fetch_phase "$stage/$asset.sha256" "$mirror_checksum" '校验文件（GitHub 加速源）' 15 &&
+            ebpf_core_fetch_phase "$stage/$asset" "$mirror_url" '内核包（GitHub 加速源）' 90 &&
+            (cd "$stage" && LC_ALL=C awk -v file="$asset" 'NR == 1 && NF == 2 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ && ($2 == file || $2 == "*" file) { valid = 1 } END { exit !(NR == 1 && valid) }' "$asset.sha256" && sha256sum -c "$asset.sha256" >/dev/null 2>&1); then
+            mirror_ok=1
+        else
+            logger 'GitHub 加速源下载或 SHA-256 校验失败，改用 GitHub 直连。' 33 off
         fi
-        [ "$mirror_ok" = 1 ] || logger '改用 GitHub 直连下载 eBPF 内核。' 33 off
     fi
     if [ "$mirror_ok" = 0 ]; then
         if ! ebpf_core_fetch_phase "$stage/$asset.sha256" "$url.sha256" '校验文件（GitHub 直连）' 15 ||
@@ -259,6 +362,14 @@ ebpf_core_download() (
 # Startup defers local execution validation to the staged executable it will use.
 ebpf_core_prepare() (
     core="$CRASHDIR/CrashCore.ebpf"
+    if ! ebpf_core_resolve_release "$(ebpf_core_arch)"; then
+        if [ -f "$core" ] && ebpf_core_installed_version >/dev/null; then
+            logger '无法查询 GitHub 最新 eBPF 核心；保留当前核心，稍后可重试。' 33
+            return 0
+        fi
+        logger '无法查询 GitHub 最新 eBPF 核心，且没有可用的本地核心；请检查网络或 GitHub 加速设置！' 31
+        return 1
+    fi
     if ebpf_core_missing; then
         ebpf_core_download || return 1
         return 0
