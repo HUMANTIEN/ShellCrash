@@ -1,5 +1,10 @@
 <h1 align="center">ShellCrash</h1>
 
+Local Gitea development mirror: http://192.168.50.50:3300/HTT0715/Shellcrash-ebpf
+
+For this checkout, `remote.pushDefault=gitea` and `core.hooksPath=.githooks` push each normal commit to the same branch on Gitea. Fetch/upstream tracking remains unchanged. The hook never stages files or force-pushes; on network/authentication failure the commit remains local and prints the retry command. A new clone must configure the `gitea` remote and these two Git settings explicitly.
+
+
 <p align="center">
   <a href="https://github.com/HUMANTIEN/ShellCrash/blob/dev/version"><img src="https://img.shields.io/badge/ShellCrash-Humeism%20dev-26836a?style=flat-square"></a>
   <a href="https://github.com/HUMANTIEN/ShellCrash/releases/tag/ebpf-core-ab6796512330"><img src="https://img.shields.io/badge/eBPF-sing--ebpf%20fa24777-4263eb?style=flat-square"></a>
