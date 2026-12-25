@@ -617,6 +617,15 @@ setcore() {
 
         [ -z "$cpucore" ] && check_cpucore
 
+        ebpf_latest_release=
+        if [ "$redir_mod" = Ebpf ]; then
+            ebpf_latest_arch=$(ebpf_core_arch 2>/dev/null || :)
+            if [ -n "$ebpf_latest_arch" ] && ebpf_core_resolve_release "$ebpf_latest_arch"; then
+                ebpf_latest_release=${EBPF_CORE_RELEASE#ebpf-core-}
+            else
+                ebpf_latest_release=$UPG_EBPF_LATEST_UNKNOWN
+            fi
+        fi
         active_core=$crashcore active_version=$core_v
         if [ "$redir_mod" = Ebpf ]; then
             active_core='Mihomo eBPF'
@@ -633,7 +642,7 @@ setcore() {
 
         ebpf_status=$(ebpf_core_menu_version)
         tui_choice 8 "Mihomo eBPF  ·  $ebpf_status"
-        sub_content_line "$UPG_EBPF_RELEASE${EBPF_CORE_RELEASE#ebpf-core-}"
+        sub_content_line "$UPG_EBPF_RELEASE$ebpf_latest_release"
 
         content_line "${UPG_CORE_V2_PREFIX}${singboxr_v}${UPG_CORE_V2_SUFFIX}"
         sub_content_line "$UPG_CORE_V2_DOC"

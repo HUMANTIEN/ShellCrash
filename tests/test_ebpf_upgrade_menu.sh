@@ -87,6 +87,28 @@ check_ebpf_core >"$work/status"
 grep -Fq 'HUMANTIEN-Alpha-2222222222222222' "$work/status" || fail 'second menu check reused stale target'
 check_ebpf_core >"$work/status"
 grep -Fq "$UPG_EBPF_LATEST_UNKNOWN" "$work/status" || fail 'failed lookup displayed a stale release'
+# The selector must resolve an empty automatic target before displaying it.
+# Stub only curl so the real release parser and menu path both execute.
+selector_json='[{"tag_name":"ebpf-core-3333333333333333","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]'
+curl() {
+    dest=
+    while [ "$#" -gt 0 ]; do
+        case "$1" in -o) dest=$2; shift ;; esac
+        shift
+    done
+    [ -n "$dest" ] || return 2
+    [ "${selector_fail:-0}" = 0 ] || return 22
+    printf '%s\n' "$selector_json" >"$dest"
+}
+EBPF_CORE_RELEASE=
+EBPF_CORE_RELEASE_AUTO=1
+printf '0\n' | setcore >"$work/menu"
+grep -Fq "${UPG_EBPF_RELEASE}3333333333333333" "$work/menu" || fail 'core selector did not display the latest release'
+EBPF_CORE_RELEASE=
+selector_fail=1
+printf '0\n' | setcore >"$work/menu"
+grep -Fq "$UPG_EBPF_LATEST_UNKNOWN" "$work/menu" || fail 'core selector hid a failed release query'
+selector_fail=0
 EBPF_CORE_RELEASE=ebpf-core-0123456789abcdef0123456789abcdef01234567
 EBPF_CORE_RELEASE_AUTO=0
 ebpf_core_latest_release() { printf '%s\n' ebpf-core-0123456789abcdef0123456789abcdef01234567; }
