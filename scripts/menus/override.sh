@@ -189,17 +189,6 @@ setrules() {
         1)
             rule_type="DOMAIN-SUFFIX DOMAIN-KEYWORD IP-CIDR SRC-IP-CIDR DST-PORT SRC-PORT GEOIP GEOSITE IP-CIDR6 DOMAIN PROCESS-NAME"
             rule_group="DIRECT#REJECT$(get_rule_group)"
-            # The generated platform selector can be configured before the
-            # first restart, when the running controller does not list it yet.
-            if [ -r "$CRASHDIR/libs/platform_routing.sh" ]; then
-                . "$CRASHDIR/libs/platform_routing.sh"
-                if platform_optimize_enabled && platform_routing_available; then
-                    case "#$rule_group#" in
-                        *'#SC-PLATFORM#'*) ;;
-                        *) rule_group="$rule_group#SC-PLATFORM" ;;
-                    esac
-                fi
-            fi
             set_rule_type
             ;;
         2)

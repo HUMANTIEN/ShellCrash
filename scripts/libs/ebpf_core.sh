@@ -1,5 +1,7 @@
-# Populated by ebpf_core_latest_release before a managed download/check.
+# A nonempty value supplied by the caller is a deliberate release pin. Values
+# resolved from GitHub are refreshed for each check/update request.
 : "${EBPF_CORE_RELEASE:=}"
+: "${EBPF_CORE_RELEASE_AUTO:=0}"
 
 # Recognize an exact tag from mihomo -v or the Go build settings.
 ebpf_core_has_tag() {
@@ -213,7 +215,13 @@ ebpf_core_latest_release() (
 )
 
 ebpf_core_resolve_release() {
-    [ -n "${EBPF_CORE_RELEASE:-}" ] || EBPF_CORE_RELEASE=$(ebpf_core_latest_release "${1:-$(ebpf_core_arch)}") || return 1
+    if [ "${EBPF_CORE_RELEASE_AUTO:-0}" = 1 ] || [ -z "${EBPF_CORE_RELEASE:-}" ]; then
+        EBPF_CORE_RELEASE_AUTO=1
+        EBPF_CORE_RELEASE=$(ebpf_core_latest_release "${1:-$(ebpf_core_arch)}") || {
+            EBPF_CORE_RELEASE=
+            return 1
+        }
+    fi
     printf '%s\n' "$EBPF_CORE_RELEASE" | LC_ALL=C awk '
         NR == 1 && $0 ~ /^ebpf-core-[0-9a-f]+$/ && length($0) >= 17 && length($0) <= 50 { valid = 1 }
         END { exit !(NR == 1 && valid) }
@@ -278,6 +286,8 @@ ebpf_core_download() (
         logger '无法查询 GitHub 最新 eBPF 核心；未替换现有核心，请检查网络或加速设置！' 31
         return 1
     fi
+    # Freeze the selected tag for this download and its binary validation.
+    EBPF_CORE_RELEASE_AUTO=0
     if ! command -v curl >/dev/null || ! command -v gzip >/dev/null || ! command -v sha256sum >/dev/null; then
         logger "缺少 eBPF 专用内核；自动下载需要 curl、gzip 和 sha256sum，也可手动安装到 $CRASHDIR/CrashCore.ebpf！" 31
         return 1
@@ -363,13 +373,14 @@ ebpf_core_download() (
 ebpf_core_prepare() (
     core="$CRASHDIR/CrashCore.ebpf"
     if ! ebpf_core_resolve_release "$(ebpf_core_arch)"; then
-        if [ -f "$core" ] && ebpf_core_installed_version >/dev/null; then
+        if [ "${1:-}" != --update ] && [ -f "$core" ] && ebpf_core_installed_version >/dev/null; then
             logger '无法查询 GitHub 最新 eBPF 核心；保留当前核心，稍后可重试。' 33
             return 0
         fi
-        logger '无法查询 GitHub 最新 eBPF 核心，且没有可用的本地核心；请检查网络或 GitHub 加速设置！' 31
+        logger '无法查询 GitHub 最新 eBPF 核心；未执行更新。' 31
         return 1
     fi
+    EBPF_CORE_RELEASE_AUTO=0
     if ebpf_core_missing; then
         ebpf_core_download || return 1
         return 0

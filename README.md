@@ -53,6 +53,8 @@ Earlier eBPF releases were tested on ImmortalWrt hardware with isolated local, s
 
 ### Install the eBPF-enabled fork
 
+Users on `.20` should update the scripts to `.21` before reopening core management. Automatic mode refreshes the newest compatible eBPF release on every check or update; an explicit `EBPF_CORE_RELEASE` still pins a version. Failed queries report failure and preserve the installed core. Upgrading also removes the retired game acceleration scripts and settings.
+
 OpenWrt, ImmortalWrt, Debian, Ubuntu and Alpine use the same `dev` installation method. Log in with SSH as root. Installing the management scripts does not immediately intercept traffic.
 
 **Direct GitHub installation:**
@@ -168,20 +170,6 @@ To return from a custom installation to automatic core management, stop ShellCra
 Enable and approve the router's Tailscale Exit Node in kernel TUN mode, leaving Tailscale's own firewall enabled. In **Settings → Routing mode → Advanced settings → Tailscale exit clients and subnets (8)**, enter source CIDRs, e.g. `100.100.88.0/24`, separated by spaces. Use `/32` for a single IPv4 address or `/128` for a single IPv6 address. Each CIDR must be wholly within `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. Select eBPF shared-only (LAN/container) scope, save and restart ShellCrash, then select the exit node on the client. Clear the list and restart to disable. Do not add `tailscale0` to the Ethernet interface list.
 
 Requires a dedicated core advertising `ebpf_strict_source`. The TUN uses its own TC `socket_assign` listener while Ethernet keeps `packet_rewrite`. No extra TProxy rules intercept exit traffic. Only selected TCP/UDP sources enter Mihomo's rules, with private destinations bypassed by default. Downstream DNS interception can affect a selected client's Tailnet DNS; disable that interception if you need to preserve it. AAAA is suppressed by default. IPv6 forwarding also depends on the IPv6 interception switch and a usable upstream route. This is not a Tailnet ACL or an IPv6 kill switch.
-
-### Gaming platform routing and optional Leigod
-
-**Optimized direct (`o`):** Enable under **Configuration management → Gaming platform routing (`f`)**. ShellCrash finds dedicated `select` groups from the subscription's platform rules and prepends `SC-PLATFORM` to their choices in the generated config. Existing rules, nodes and `steamCN` domestic routing remain. Supplements are generated only for unmatched platforms; explicit per-platform choices and custom rules take precedence. `SC-PLATFORM` initially uses `SC-PLATFORM-OPTIMIZED` without a relay. If needed, select an original node in the platform group or configure a manual backup via `b`. If the dashboard restores an earlier choice, select `SC-PLATFORM` in the original group once.
-
-In Zashboard, look under **Proxies → Proxy groups** for `SC-PLATFORM`. Expand it to choose `SC-PLATFORM-OPTIMIZED`, `DIRECT`, or the configured backup. It is not a subscription provider node. If the group is missing, check that the dashboard points to the active controller, clear search or folder filters, and refresh. ShellCrash's gaming menu also offers `s` to switch the running group without restarting. With optimization enabled, you can explicitly select `SC-PLATFORM` for an individual platform.
-
-The outbound collects candidates from direct DNS and two DoH services (`doh.pub`, `doh.360.cn`), then performs bounded certificate-verified TLS probes for TCP port 443. Probes send no HTTP requests or client data and do not alter client handshakes. UDP and other ports use ordinary direct connections. This does not guarantee a complete page load, successful game login, or low gameplay latency.
-
-If optimized direct is disabled, open **Configuration management → Gaming platform routing (f) → Platform preset (a)** and select an existing Mihomo strategy group, then restart. Known Steam web/community and Epic, EA, Ubisoft and Battle.net storefront domains use that group. Steam downloads default to `DIRECT`. All LAN devices already intercepted by ShellCrash can use the preset without individual bindings, Leigod or Tailscale. Mihomo must be in rule mode with configuration overrides enabled.
-
-Individual settings override the preset, and explicit custom rules retain priority. Assign Steam downloads to the same group if direct access is unreliable. Disabling the preset preserves individual settings. Use a group with working nodes; a subscription `fallback` group can provide failover. This is domain routing, not a provider of proxy nodes, a gameplay accelerator or a guarantee of access to every login endpoint. [LanCache](https://lancache.net/) can separately cache repeated downloads; it does not proxy storefront access.
-
-**Leigod (l)** on the same page is optional. It requires OpenWrt, eBPF LAN-only mode, the original Leigod plugin using iptables TProxy, plus `jq`, `ip-full`, `iptables`, `iptables-restore`, `ipset` and `netstat`. Bind the device's IPv4 `/32`, e.g. `pc=192.168.50.21/32`, start an authorized game session for that device in the official app, then enable the integration and restart ShellCrash. A flow must match the intercepted LAN scope, bound device, official session and platform rules. Other flows retain their normal rules. Optional game-ID mappings reference existing `RULE-SET` entries; file providers follow session changes without restarting Mihomo. The final vendor handoff still uses TProxy, does not handle Tailnet clients and does not modify vendor configuration. The updated scoping and cleanup have regression tests; no live gameplay or latency claim is made.
 
 ### Use DNS from configuration (disable DNS override)
 

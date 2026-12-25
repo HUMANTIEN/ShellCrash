@@ -158,7 +158,25 @@ release_json='[{"tag_name":"ebpf-core-1234567890abcdef","draft":false,"prereleas
 EBPF_CORE_RELEASE=; ebpf_core_latest_release amd64 >/dev/null 2>&1 && fail 'combined assets from unrelated release objects'
 release_json='[{"tag_name":"ebpf-core-1234567890abcdef","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]'
 [ "$(EBPF_CORE_RELEASE= ebpf_core_latest_release amd64)" = ebpf-core-1234567890abcdef ] || fail 'same-tag valid release lookup failed'
-release_query=fail; EBPF_CORE_RELEASE=; ebpf_core_latest_release amd64 >/dev/null 2>&1 && fail 'API failure accepted'; release_query=ok
+release_query=ok
+(
+    EBPF_CORE_RELEASE=; EBPF_CORE_RELEASE_AUTO=0
+    ebpf_core_resolve_release amd64 || fail 'first automatic release resolution failed'
+    [ "$EBPF_CORE_RELEASE" = ebpf-core-1234567890abcdef ] || fail 'first automatic release mismatch'
+    release_json='[{"tag_name":"ebpf-core-fedcba0987654321","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]'
+    ebpf_core_resolve_release amd64 || fail 'second automatic release resolution failed'
+    [ "$EBPF_CORE_RELEASE" = ebpf-core-fedcba0987654321 ] || fail 'automatic release was cached across queries'
+    release_query=fail
+    ebpf_core_resolve_release amd64 >/dev/null 2>&1 && fail 'failed refresh accepted'
+    [ -z "$EBPF_CORE_RELEASE" ] || fail 'failed refresh retained a stale release as latest'
+)
+(
+    EBPF_CORE_RELEASE=ebpf-core-0123456789ab; EBPF_CORE_RELEASE_AUTO=0
+    release_query=fail
+    ebpf_core_resolve_release amd64 || fail 'explicit pinned release rejected during API failure'
+    [ "$EBPF_CORE_RELEASE" = ebpf-core-0123456789ab ] || fail 'explicit release pin changed'
+)
+release_query=ok
 # Reject malformed responses and fields that only resemble release metadata.
 for release_json in \
     '{"tag_name":"ebpf-core-1234567","draft":false,"prerelease":false,"assets":[]}' \
@@ -272,6 +290,7 @@ cmp -s "$sandbox/modified" "$CRASHDIR/CrashCore.ebpf" || fail 'modified manual c
 (
     EBPF_CORE_RELEASE=; release_query=fail
     ebpf_core_prepare || fail 'API lookup failure rejected a valid manual core'
+    if ebpf_core_prepare --update; then fail 'explicit update reported success during API failure'; fi
     cmp -s "$sandbox/modified" "$CRASHDIR/CrashCore.ebpf" || fail 'API failure changed manual bytes'
 )
 [ "$(wc -l <"$sandbox/requests")" = "$requests" ] || fail 'API failure downloaded over a manual core'

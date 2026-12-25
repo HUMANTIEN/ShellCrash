@@ -443,7 +443,7 @@ merger_yaml() {
 
 test_yaml() {
     # eBPF 和自定义 DNS 模式不能在校验失败时回退并丢失用户 DNS 配置。
-    if [ "$redir_mod" = Ebpf ] || [ "$dns_mod" = custom ] || [ -n "$platform_rules_active" ]; then
+    if [ "$redir_mod" = Ebpf ] || [ "$dns_mod" = custom ]; then
         if ! ebpf_test_output=$("$TMPDIR"/CrashCore -t -d "$BINDIR" -f "$TMPDIR"/config.yaml 2>&1); then
             logger "$ebpf_test_output" 31
             logger "配置文件校验失败，已停止启动！" 31
@@ -478,8 +478,6 @@ finalize_clash_yaml() {
 
 #修饰clash配置文件
 modify_yaml() {
-    local platform_rules_active= platform_output
-    rm -f "$TMPDIR/leigod-clients"
     if [ "$redir_mod" = Ebpf ]; then
         . "$CRASHDIR"/libs/ebpf_config.sh || return 1
         ebpf_validate_config || return 1
@@ -506,19 +504,6 @@ modify_yaml() {
     add_custom_inbounds_and_rules
     if [ "$redir_mod" = Ebpf ]; then
         ebpf_write_listener || return 1
-        if [ "${leigod_mode:-OFF}" = ON ] && [ "$firewall_area" = 1 ]; then
-            if ! . "$CRASHDIR/libs/leigod.sh" || ! leigod_prepare_yaml; then
-                logger '雷神联动未就绪；继续使用原有 Mihomo 规则。' 33
-            fi
-        fi
-    fi
-    if [ -r "$CRASHDIR/libs/platform_routing.sh" ]; then
-        . "$CRASHDIR/libs/platform_routing.sh" || return 1
-        if platform_routing_enabled; then
-            platform_output=$(platform_check_core "$TMPDIR/CrashCore" 2>&1) || { logger "$platform_output" 31; return 1; }
-            platform_output=$(platform_prepare_yaml 2>&1) || { logger "$platform_output" 31; return 1; }
-            platform_rules_active=1
-        fi
     fi
     merger_yaml || return 1
     test_yaml || return 1

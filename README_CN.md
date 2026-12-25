@@ -53,6 +53,8 @@ GitHub 与本地 Gitea 开发镜像：
 
 ### eBPF 版本安装
 
+`.20` 用户先在更新菜单升级脚本到 `.21`，再重新进入核心管理。自动模式每次检查或更新都重新查询最新兼容的 eBPF Release；显式设置 `EBPF_CORE_RELEASE` 时仍保留版本锁定。查询失败会提示更新失败并保留现有核心。升级同时清理已移除的游戏平台加速脚本和配置项。
+
 OpenWrt、ImmortalWrt、Debian、Ubuntu、Alpine 均使用本 Fork 的 `dev` 分支。通过 SSH 登录设备，以 root 身份执行。安装管理脚本不会立即接管流量。
 
 **GitHub 直连安装（网络畅通时）：**
@@ -168,20 +170,6 @@ chmod 755 CrashCore.ebpf
 先让路由器的 Tailscale 使用内核 TUN、启用并批准 Exit Node，保持 Tailscale 自身防火墙规则。在 **功能设置 → 路由模式 → 高级设置 → Tailscale 出口客户端／网段（8）** 填写来源 CIDR，例如 `100.100.88.0/24`；单个 IPv4 用 `/32`、单个 IPv6 用 `/128`，多个用空格分隔。CIDR 必须完全位于 `100.64.0.0/10` 或 `fd7a:115c:a1e0::/48` 内。使用 eBPF 的「仅 LAN/容器」范围，保存并重启 ShellCrash，然后让客户端选用此出口节点。留空并重启即关闭。不要把 `tailscale0` 手动填入 LAN 接口列表。
 
 需支持 `ebpf_strict_source` 的专用核心。`tailscale0` 单独使用 TC `socket_assign`，LAN 保留 `packet_rewrite`，不会为 Exit Node 新增 TProxy 规则。仅接管从 `tailscale0` 进入且来源匹配的 TCP/UDP，由 Mihomo 规则决定直连或代理；私有地址默认绕过。不匹配的设备不经 ShellCrash 接管，是否仍可使用普通 Exit Node 由 Tailscale 决定。选择下游 DNS 劫持可能影响该客户端使用的 Tailnet DNS；如需保留，请关闭对应劫持。默认不生成 AAAA，IPv6 数据接管还受 IPv6 劫持开关和实际出口能力限制。这不是 Tailnet ACL 或防泄露防火墙。
-
-### 游戏平台分流与雷神联动
-
-**优化直连（`o`）**：进入 **配置文件管理 → 游戏平台分流（`f`）** 开启。ShellCrash 从订阅的平台规则匹配专用 `select` 组，只在生成配置中把 `SC-PLATFORM` 加到原组的代理列表首位。原规则、已有节点和 `steamCN` 国内分流保留；未匹配的平台才补充规则。显式单项设置和自定义规则仍优先。`SC-PLATFORM` 默认是 `SC-PLATFORM-OPTIMIZED`，不使用代理节点；如需恢复代理，可在原平台组选择原有节点，或在 `SC-PLATFORM` 选择通过 `b` 配置的备用组。已有的面板选择可能会恢复；若未走优化，在原平台组手动选一次 `SC-PLATFORM`。
-
-在 Zashboard 中，请到 **代理 → 代理组** 搜索 `SC-PLATFORM`，展开后选择 `SC-PLATFORM-OPTIMIZED`、`DIRECT` 或已配置的备用组；它不是「节点池」里的订阅节点。找不到时，检查面板连接的是当前路由器的 Mihomo 控制器而非旧后端，清除搜索／文件夹筛选并刷新。也可以在 ShellCrash 的「游戏平台分流」按 `s` 切换运行中的出口，无需重启。为某个平台单独设定策略时，开启优化后也可显式选 `SC-PLATFORM`。
-
-优化出口从直连解析和两个 DoH 服务（`doh.pub`、`doh.360.cn`）收集地址，对 TCP 443 进行有限并发的原域名 TLS 验证。探测不发送 HTTP 请求或客户端数据，不修改原握手；UDP 和其他端口沿用普通直连。没有可用地址时会失败，不保证平台登录、页面完整加载或对局体验。
-
-不启用优化直连时，可在 **配置文件管理 → 游戏平台分流（f）→ 全局平台预设（a）** 选一个现有的 Mihomo 策略组并重启。Steam 商店／社区以及 Epic、EA、Ubisoft、Battle.net 的已知商店域名使用该组，Steam 内容下载默认 `DIRECT`。所有已被透明代理接管的 LAN 设备都能使用，不用逐台绑定，也不用雷神或 Tailscale。要求 Mihomo 规则模式、配置覆写开启，且 LAN 流量确实经过 ShellCrash。
-
-单项设置优先于预设，显式自定义规则也保持原优先级。如果 Steam 下载直连不稳定，可单独给「Steam 内容下载」选同一策略组。关闭预设不删除单项设置。请使用有可用节点的策略组；可在订阅中用 `fallback` 组做故障切换。这是平台域名分流，不提供出口节点，也不保证所有登录域名、游戏对局或延迟改善。游戏下载的局域网缓存可另行使用 [LanCache](https://lancache.net/)，它不是商店访问代理。
-
-同页的 **雷神联动（l）** 需 OpenWrt、eBPF 仅 LAN 模式和已安装的官方雷神插件（iptables TProxy 后端），以及 `jq`、`ip-full`、`iptables`、`iptables-restore`、`ipset`、`netstat`。填写所选设备的 IPv4 `/32`，例如 `pc=192.168.50.21/32`，在官方 APP 为该设备开启游戏会话，再启用联动并重启 ShellCrash。只有同时符合 LAN 接管范围、绑定设备、官方会话及平台规则的流量才交给雷神；其它流量走原规则。游戏 ID 可映射到已有 `RULE-SET`，会话变化无需重启核心。雷神最后一段仍用 TProxy，不接管 Tailnet 客户端，也不修改雷神账号或配置。新版的设备范围与清理逻辑有回归测试，不宣称真实游戏延迟或 UDP 对局已验证。
 
 ### 使用配置文件 DNS（关闭 DNS 覆写）
 

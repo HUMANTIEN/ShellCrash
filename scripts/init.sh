@@ -37,6 +37,13 @@ CFG_PATH="$CRASHDIR"/configs/ShellCrash.cfg
 #初始化
 mkdir -p "$CRASHDIR"/configs
 [ -f "$CFG_PATH" ] || echo '#ShellCrash配置文件，不明勿动！' >"$CFG_PATH"
+# Upgrading older packages also removes files no longer shipped.
+for obsolete in \
+    libs/leigod.sh libs/platform_group_merge.sh libs/platform_routing.sh libs/platform_rule_match.sh \
+    menus/leigod.sh menus/platform_routing.sh starts/leigod_watch.sh; do
+    rm -f -- "$CRASHDIR/$obsolete"
+done
+sed -i '/^[[:space:]]*\(leigod_mode\|leigod_clients\|leigod_rule_map\|platform_direct\|platform_default_group\|platform_fallback_group\|platform_optimize\|platform_steam_web\|platform_steam_downloads\|platform_epic_store\|platform_ea_store\|platform_ubisoft_store\|platform_battlenet_store\)=/d' "$CFG_PATH"
 #判断系统类型写入不同的启动文件
 [ -w /usr/lib/systemd/system ] && sysdir=/usr/lib/systemd/system
 [ -w /etc/systemd/system ] && sysdir=/etc/systemd/system

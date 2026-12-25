@@ -6,6 +6,10 @@ on:
       - 'scripts/**'
       - 'install.sh'
       - 'install_en.sh'
+      - 'tools/package.sh'
+      - 'ShellCrash.tar.gz'
+      - 'version'
+      - 'bin/version'
       - 'tests/**'
       - '.github/workflows/ebpf-tests.yml'
   workflow_dispatch:
@@ -24,12 +28,11 @@ jobs:
         run: |
           sh -n install.sh
           sh -n install_en.sh
-          for script in scripts/libs/leigod.sh scripts/starts/leigod_watch.sh scripts/menus/leigod.sh; do
-            sh -n "$script"
-          done
           for script in scripts/libs/ebpf_*.sh scripts/libs/core_tools.sh scripts/starts/core_launch.sh scripts/starts/bfstart.sh scripts/starts/afstart.sh scripts/starts/clash_modify.sh scripts/starts/check_core.sh scripts/starts/clash_check.sh scripts/starts/fw_start.sh scripts/starts/fw_stop.sh scripts/starts/shellcrash.procd scripts/starts/shellcrash.openrc scripts/menus/ebpf.sh scripts/menus/2_settings.sh scripts/init.sh scripts/start.sh; do
             sh -n "$script"
           done
+      - name: Verify distributed upgrade package
+        run: sh tests/test_script_package.sh
       - name: Verify eBPF configuration, core selection, Linux dependencies and lifecycle
         run: |
           sh tests/test_ebpf_config.sh
@@ -42,11 +45,6 @@ jobs:
           sh tests/test_install_sources.sh
           sh tests/test_ebpf_lan.sh
           sh tests/test_ebpf_dns_menu.sh
-          sh tests/test_platform_routing.sh
-          sh tests/test_platform_rule_match.sh
-          sh tests/test_platform_group_merge.sh
-          sh tests/test_leigod.sh
-          sh tests/test_leigod_menu.sh
           sh tests/test_ebpf_openwrt.sh
           sh tests/test_openwrt_dependencies.sh
           sh tests/test_ebpf_linux_dependencies.sh

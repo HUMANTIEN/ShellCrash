@@ -527,7 +527,9 @@ ebpf_core_menu_version() {
 check_ebpf_core() {
     local ebpf_version ebpf_status ebpf_release latest_arch
     latest_arch=$(ebpf_core_arch 2>/dev/null || :)
-    [ -n "${EBPF_CORE_RELEASE:-}" ] || [ -z "$latest_arch" ] || ebpf_core_resolve_release "$latest_arch" || :
+    if [ -n "$latest_arch" ] && ! ebpf_core_resolve_release "$latest_arch"; then
+        EBPF_CORE_RELEASE=
+    fi
     ebpf_release=${EBPF_CORE_RELEASE:+HUMANTIEN-Alpha-${EBPF_CORE_RELEASE#ebpf-core-}}
     ebpf_version=$(ebpf_core_menu_version)
     if ebpf_core_missing; then
@@ -561,8 +563,27 @@ set_ebpf_core() {
 }
 
 # Cache the dedicated core; choosing routing mode and restarting are separate.
-get_ebpf_core() {
-    if ! ebpf_core_arch >/dev/null || ! ebpf_core_needs_download; then
+get_ebpf_core() (
+    local latest_arch
+    latest_arch=$(ebpf_core_arch 2>/dev/null) || {
+        check_ebpf_core
+        return 1
+    }
+    if [ -z "$latest_arch" ]; then
+        check_ebpf_core
+        return 1
+    fi
+    # A user-triggered update must refresh the automatic release target. An
+    # explicit EBPF_CORE_RELEASE with AUTO=0 remains a deliberate pin.
+    if [ "${EBPF_CORE_RELEASE_AUTO:-0}" = 1 ] || [ -z "${EBPF_CORE_RELEASE:-}" ]; then
+        EBPF_CORE_RELEASE_AUTO=1
+        ebpf_core_resolve_release "$latest_arch" || {
+            msg_alert "\033[31m$UPG_CORE_DOWNLOAD_FAIL_TEXT\033[0m" "$UPG_EBPF_RETRY_HINT"
+            return 1
+        }
+    fi
+    EBPF_CORE_RELEASE_AUTO=0
+    if ! ebpf_core_needs_download; then
         check_ebpf_core
         return 0
     fi
@@ -570,7 +591,7 @@ get_ebpf_core() {
         . "$CRASHDIR/libs/logger.sh" &&
         . "$CRASHDIR/libs/ebpf_dependencies.sh" &&
         ebpf_dependencies_prepare '' core &&
-        ebpf_core_prepare
+        ebpf_core_prepare --update
     ); then
         if [ "$redir_mod" = Ebpf ]; then
             msg_alert "\033[32m$UPG_EBPF_READY\033[0m" "$UPG_EBPF_RESTART_HINT"
@@ -582,7 +603,7 @@ get_ebpf_core() {
         return 1
     fi
     return 0
-}
+)
 
 # 内核选择菜单
 setcore() {

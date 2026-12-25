@@ -8,11 +8,6 @@
 check_core() { #检查及下载内核文件
     if [ "$redir_mod" = "Ebpf" ]; then
         ebpf_core_install || return 1
-    elif [ "${platform_optimize:-}" = ON ]; then
-        # The managed fork core also supports the traditional routing modes.
-        # Only prepare download tools, not eBPF kernel modules, for this path.
-        . "$CRASHDIR/libs/ebpf_dependencies.sh" || return 1
-        ebpf_dependencies_prepare '' core && ebpf_core_install || return 1
     else
         if [ -f "$TMPDIR"/.ebpf-core-installed ]; then
             rm -f "$TMPDIR"/CrashCore "$TMPDIR"/.ebpf-core-installed || return 1

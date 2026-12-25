@@ -67,8 +67,31 @@ make_core "$TMPDIR/CrashCore" previous-runtime
 check_ebpf_core >"$work/status"
 grep -Fq "$UPG_EBPF_NOT_INSTALLED" "$work/status" || fail 'missing core status'
 grep -Fq "$rev" "$work/status" || fail 'missing latest compatible target'
+# Automatic menu checks refresh the target each time; a failed query must clear
+# the displayed target instead of presenting the previous release as current.
+menu_latest() {
+    release_seq=$(cat "$work/release-seq" 2>/dev/null || printf '0')
+    release_seq=$((release_seq + 1))
+    printf '%s\n' "$release_seq" >"$work/release-seq"
+    case "$release_seq" in
+        1) printf '%s\n' ebpf-core-1111111111111111 ;;
+        2) printf '%s\n' ebpf-core-2222222222222222 ;;
+        *) return 1 ;;
+    esac
+}
+ebpf_core_latest_release() { menu_latest; }
+EBPF_CORE_RELEASE=; EBPF_CORE_RELEASE_AUTO=1
+check_ebpf_core >"$work/status"
+grep -Fq 'HUMANTIEN-Alpha-1111111111111111' "$work/status" || fail 'first menu refresh target mismatch'
+check_ebpf_core >"$work/status"
+grep -Fq 'HUMANTIEN-Alpha-2222222222222222' "$work/status" || fail 'second menu check reused stale target'
+check_ebpf_core >"$work/status"
+grep -Fq "$UPG_EBPF_LATEST_UNKNOWN" "$work/status" || fail 'failed lookup displayed a stale release'
+EBPF_CORE_RELEASE=ebpf-core-0123456789abcdef0123456789abcdef01234567
+EBPF_CORE_RELEASE_AUTO=0
+ebpf_core_latest_release() { printf '%s\n' ebpf-core-0123456789abcdef0123456789abcdef01234567; }
 arch=mips
-get_ebpf_core >"$work/status"
+if get_ebpf_core >"$work/status"; then fail 'unsupported architecture reported success'; fi
 grep -Fq "$UPG_EBPF_MANUAL_ARCH" "$work/status" || fail 'missing unsupported architecture guidance'
 [ ! -e "$work/deps" ] && [ ! -e "$work/downloads" ] || fail 'check or unsupported install wrote state'
 arch=amd64
@@ -100,4 +123,33 @@ grep -Fq '# manual change' "$core" || fail 'modified core overwritten'
 redir_mod=Redir
 printf '7\n' | setcore >"$work/menu"
 [ -e "$work/ordinary-update" ] || fail 'legacy mode stopped using the original current-core action'
+# Consecutive updates in one shell refresh the automatic target without pinning
+# future operations. Only the external download boundary is simulated.
+redir_mod=Ebpf
+cp "$work/new" "$core"
+cp "$core" "$work/old"
+printf '%s %s\n' "$EBPF_CORE_RELEASE" "$(ebpf_core_digest "$core")" >"$marker"
+EBPF_CORE_RELEASE_AUTO=1
+: >"$work/explicit-queries"
+ebpf_core_latest_release() {
+    printf 'query\n' >>"$work/explicit-queries"
+    cat "$work/explicit-target"
+}
+for target in ebpf-core-aaaaaaaaaaaaaaaa ebpf-core-bbbbbbbbbbbbbbbb; do
+    printf '%s\n' "$target" >"$work/explicit-target"
+    make_core "$work/new" "HUMANTIEN-Alpha-${target#ebpf-core-}"
+    get_ebpf_core >"$work/status" || fail 'automatic update failed'
+    cmp -s "$core" "$work/new" || fail 'automatic update used stale target'
+    grep -Fq "$target " "$marker" || fail 'release marker mismatched downloaded target'
+    [ "$EBPF_CORE_RELEASE_AUTO" = 1 ] || fail 'update permanently pinned automatic mode'
+    cp "$core" "$work/old"
+done
+[ "$(wc -l <"$work/explicit-queries")" -eq 2 ] || fail 'update mixed release queries'
+ebpf_core_latest_release() { return 1; }
+if get_ebpf_core >"$work/status"; then fail 'failed latest query reported successful update'; fi
+if grep -Fq "$UPG_EBPF_READY" "$work/status"; then fail 'failed query displayed success'; fi
+cmp -s "$core" "$work/old" || fail 'failed query modified existing core'
+EBPF_CORE_RELEASE=ebpf-core-bbbbbbbbbbbbbbbb
+EBPF_CORE_RELEASE_AUTO=0
+get_ebpf_core >"$work/status" || fail 'explicit pin unexpectedly queried latest'
 printf '%s\n' 'eBPF core version check and update menu tests passed'

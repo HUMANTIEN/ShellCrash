@@ -46,10 +46,6 @@ for name in ebpf-start.log ebpf-runtime.log ebpf.status; do
     : > "$TMPDIR/$name.$generation" || exit 1
     ln -s "$name.$generation" "$TMPDIR/$name" || exit 1
 done
-if [ -s "$TMPDIR/leigod-clients" ]; then
-    /bin/sh "$CRASHDIR/starts/leigod_watch.sh" start "$$" ||
-        printf '%s\n' 'Leigod watcher unavailable; starting Mihomo without it.' >&2
-fi
 fifo="$TMPDIR/ebpf-log.$$"
 mkfifo "$fifo" || exit 1
 # The subshell keeps the FIFO read end open across an awk failure. Continue

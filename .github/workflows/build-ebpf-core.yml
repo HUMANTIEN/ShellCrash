@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 env:
-  MIHOMO_REVISION: 1eef0f923b87f8a80cc49c82fa2fa4ad1af2b4a7
+  MIHOMO_REVISION: 1bcf4cc334fb3307ce194cb4cd92b70d30865891
 
 jobs:
   build:
@@ -50,7 +50,6 @@ jobs:
         working-directory: mihomo
         run: |
           go list -mod=readonly -m github.com/CHIZI-0618/sing-ebpf
-          go test -mod=readonly -count=1 ./adapter/outbound ./config -run '^TestPlatformDirect'
           go test -mod=readonly -count=1 ./common/net/packet ./common/net/deadline
           go test -mod=readonly -count=1 -tags with_gvisor,with_ebpf ./listener/sing_ebpf
           go test -mod=readonly -count=1 -tags with_gvisor,with_ebpf ./listener ./dns \
@@ -73,7 +72,7 @@ jobs:
           [[ "$version" == "Mihomo Meta HUMANTIEN-Alpha-${MIHOMO_REVISION:0:12} linux $GOARCH with "* ]]
           GOTOOLCHAIN=local go version -m dist/CrashCore.ebpf | ebpf_core_has_tag build
           printf '%s\n' "$version" | ebpf_core_has_tag version ebpf_strict_source
-          printf '%s\n' "$version" | ebpf_core_has_tag version platform_direct
+          printf '%s\n' "$version" | ebpf_core_has_tag version with_ebpf
           # Verify the router-side fallback on hosts where Go is not installed.
           go() { return 127; }
           ebpf_core_release_supported "$PWD/dist/CrashCore.ebpf" "$GOARCH"
