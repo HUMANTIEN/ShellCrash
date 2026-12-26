@@ -124,15 +124,24 @@ ebpf_core_latest_release() (
     api=https://api.github.com/repos/HUMANTIEN/ShellCrash/releases?per_page=100
     stage=$(mktemp "${TMPDIR:-/tmp}/.ebpf-release-query.XXXXXX") || return 1
     trap 'rm -f "$stage"' 0
-    if command -v github_accel_url >/dev/null 2>&1 && mirror=$(github_accel_url "$api"); then api=$mirror; fi
     command -v curl >/dev/null 2>&1 || return 1
-    curl -q --globoff --fail --silent --location \
+    fetch_url=$api
+    if command -v github_accel_url >/dev/null 2>&1 && mirror=$(github_accel_url "$api"); then
+        fetch_url=$mirror
+    fi
+    if ! curl -q --globoff --fail --silent --location \
         --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 20 \
-        -o "$stage" "$api" || return 1
+        -o "$stage" "$fetch_url"; then
+        [ "$fetch_url" != "$api" ] || return 1
+        curl -q --globoff --fail --silent --location \
+            --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 20 \
+            -o "$stage" "$api" || return 1
+        fetch_url=$api
+    fi
     # Parse JSON structurally: only direct release fields and names in its own
     # assets array are candidates. Nested metadata and quoted body text cannot
     # supply a tag, a release flag, or a missing asset.
-    LC_ALL=C awk -v asset="$asset" '
+    parse_latest_release() { LC_ALL=C awk -v asset="$asset" '
         function ws() { while (substr(json, pos, 1) ~ /^[[:space:]]$/) pos++ }
         function string(    c, out, hex, j, number) {
             if (substr(json, pos++, 1) != "\"") exit 1
@@ -212,6 +221,15 @@ ebpf_core_latest_release() (
             print result
         }
     ' "$stage"
+    }
+    release=$(parse_latest_release) || {
+        [ "$fetch_url" = "$api" ] && return 1
+        curl -q --globoff --fail --silent --location \
+            --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 20 \
+            -o "$stage" "$api" || return 1
+        release=$(parse_latest_release) || return 1
+    }
+    printf '%s\n' "$release"
 )
 
 ebpf_core_resolve_release() {

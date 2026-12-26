@@ -17,7 +17,7 @@ error_down() {
 
 # 更新/卸载功能菜单
 upgrade() {
-    local displayed_core_version displayed_core_target displayed_core_name
+    local displayed_core_version displayed_core_target displayed_core_name displayed_core_arch
     . "$CRASHDIR/libs/ebpf_core.sh" || return 1
     while true; do
         if [ -z "$version_new" ] && [ "${checkupdate:-}" != false ]; then
@@ -29,7 +29,12 @@ upgrade() {
         if [ "$redir_mod" = Ebpf ]; then
             displayed_core_name='Mihomo eBPF'
             displayed_core_version=$(ebpf_core_menu_version)
-            displayed_core_target=${EBPF_CORE_RELEASE#ebpf-core-}
+            displayed_core_arch=$(ebpf_core_arch 2>/dev/null || :)
+            if [ -n "$displayed_core_arch" ] && ebpf_core_resolve_release "$displayed_core_arch"; then
+                displayed_core_target=${EBPF_CORE_RELEASE#ebpf-core-}
+            else
+                displayed_core_target=$UPG_EBPF_LATEST_UNKNOWN
+            fi
         else
             displayed_core_target=$(eval echo \$"$crashcore"_v)
         fi

@@ -40,6 +40,7 @@ jobs:
           sh tests/test_dns_hijack.sh
           sh tests/test_fw_nftables_ipv6.sh
           sh tests/test_ebpf_core.sh
+          sh tests/test_ebpf_release_query.sh
           sh tests/test_ebpf_upgrade_menu.sh
           sh tests/test_github_accel.sh
           sh tests/test_install_sources.sh

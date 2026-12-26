@@ -105,7 +105,26 @@ EBPF_CORE_RELEASE_AUTO=1
 printf '0\n' | setcore >"$work/menu"
 grep -Fq "${UPG_EBPF_RELEASE}3333333333333333" "$work/menu" || fail 'core selector did not display the latest release'
 EBPF_CORE_RELEASE=
+printf '0\n' | upgrade >"$work/menu"
+grep -Fq '3333333333333333' "$work/menu" || fail 'upgrade overview did not resolve an empty latest target'
+selector_json='[{"tag_name":"ebpf-core-4444444444444444","draft":false,"prerelease":false,"assets":[{"name":"CrashCore.ebpf-linux-amd64.gz"},{"name":"CrashCore.ebpf-linux-amd64.gz.sha256"}]}]'
+EBPF_CORE_RELEASE=ebpf-core-3333333333333333
+printf '0\n' | upgrade >"$work/menu"
+grep -Fq '4444444444444444' "$work/menu" || fail 'upgrade overview retained a stale latest target'
+if grep -Fq '3333333333333333' "$work/menu"; then fail 'upgrade overview displayed its cached target'; fi
 selector_fail=1
+printf '0\n' | upgrade >"$work/menu"
+grep -Fq "$UPG_EBPF_LATEST_UNKNOWN" "$work/menu" || fail 'upgrade overview left latest blank on API failure'
+if grep -Fq '3333333333333333' "$work/menu"; then fail 'failed overview lookup displayed its cached target'; fi
+EBPF_CORE_RELEASE_AUTO=0
+printf '0\n' | upgrade >"$work/menu"
+grep -Fq '3333333333333333' "$work/menu" || fail 'upgrade overview ignored an explicit release pin'
+EBPF_CORE_RELEASE_AUTO=1
+redir_mod=Redir
+printf '0\n' | upgrade >"$work/menu"
+grep -Fq 'ordinary-target' "$work/menu" || fail 'ordinary core overview changed'
+redir_mod=Ebpf
+EBPF_CORE_RELEASE=
 printf '0\n' | setcore >"$work/menu"
 grep -Fq "$UPG_EBPF_LATEST_UNKNOWN" "$work/menu" || fail 'core selector hid a failed release query'
 selector_fail=0

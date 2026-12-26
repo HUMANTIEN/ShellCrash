@@ -53,7 +53,7 @@ Earlier eBPF releases were tested on ImmortalWrt hardware with isolated local, s
 
 ### Install the eBPF-enabled fork
 
-Users on `.20` should update the scripts to `.21` before reopening core management. Automatic mode refreshes the newest compatible eBPF release on every check or update; an explicit `EBPF_CORE_RELEASE` still pins a version. Failed queries report failure and preserve the installed core. Upgrading also removes the retired game acceleration scripts and settings.
+Users on `.21` or earlier should update the management scripts to `.22`, exit, and run `crash` again. Version `.22` fixes the blank latest eBPF version on the Update and Support overview. Automatic mode queries the newest compatible eBPF release whenever the overview is opened or a core check or update is requested. If the accelerator fails, returns an invalid release response, or has no compatible release, discovery retries the official GitHub API. If that also fails, the menu reports the lookup failure and preserves the installed core. An explicit `EBPF_CORE_RELEASE` still pins a version. Upgrading also removes the retired game acceleration scripts and settings.
 
 OpenWrt, ImmortalWrt, Debian, Ubuntu and Alpine use the same `dev` installation method. Log in with SSH as root. Installing the management scripts does not immediately intercept traffic.
 
